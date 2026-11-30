@@ -501,6 +501,101 @@ const ROWS_FILTER_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
 // Defaults come from a Google Sheet tab (SportorLeague, Sportsbook, AverageorWeighted?, Percentage, MinimumLiquidity).
 // ====================================================
 
+// ====================================================
+// CNO SEARCH SYNTAX for market names (custom sharp book sets' "Specific market")
+// Same rules as CNO's search (FAQ: CNO Search Syntax):
+//   Moneyline           contains "moneyline" (any case)
+//   "Moneyline"         exactly "Moneyline"
+//   *                   any characters ("* Quarter Moneyline")
+//   -word / -"phrase"   leaves out matches
+//   AND, OR, ( )        combine; AND binds tighter than OR. Words side by side are one phrase.
+// ====================================================
+
+function cnoMarketQueryTokens(q) {
+  const out = [];
+  const s = String(q || '');
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '(' || ch === ')') { out.push({ t: ch }); i++; continue; }
+    if (ch === '-' && (i + 1 < s.length) && !/\s/.test(s[i + 1])) { out.push({ t: 'NOT' }); i++; continue; }
+    if (ch === '"') {
+      const j = s.indexOf('"', i + 1);
+      const text = j === -1 ? s.slice(i + 1) : s.slice(i + 1, j);
+      out.push({ t: 'TERM', text, exact: true });
+      i = j === -1 ? s.length : j + 1;
+      continue;
+    }
+    let j = i;
+    while (j < s.length && !/[\s()"]/.test(s[j])) j++;
+    const word = s.slice(i, j);
+    i = j;
+    if (/^and$/i.test(word)) out.push({ t: 'AND' });
+    else if (/^or$/i.test(word)) out.push({ t: 'OR' });
+    else {
+      // words side by side make one phrase
+      const prev = out[out.length - 1];
+      if (prev && prev.t === 'TERM' && !prev.exact && !prev.closed) prev.text += ' ' + word;
+      else out.push({ t: 'TERM', text: word, exact: false });
+    }
+  }
+  return out;
+}
+
+function cnoMarketTermRegex(text, exact) {
+  const parts = String(text).trim().split('*').map(p => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&'));
+  const body = parts.join('.*');
+  return new RegExp(exact ? `^${body}$` : body, 'i');
+}
+
+// A parsed query: (market) => true / false. Empty or unreadable = matches everything.
+function cnoParseMarketQuery(q) {
+  const toks = cnoMarketQueryTokens(q);
+  let pos = 0;
+  const peek = () => toks[pos];
+  const parseOr = () => {
+    let left = parseAnd();
+    while (peek() && peek().t === 'OR') { pos++; const l = left, r = parseAnd(); left = (m) => l(m) || r(m); }
+    return left;
+  };
+  const parseAnd = () => {
+    let left = parseUnary();
+    while (peek() && peek().t !== 'OR' && peek().t !== ')') {
+      if (peek().t === 'AND') pos++;
+      const l = left, r = parseUnary(); // side by side (e.g. "x" -y) also means AND
+      left = (m) => l(m) && r(m);
+    }
+    return left;
+  };
+  const parseUnary = () => {
+    const tk = peek();
+    if (!tk) return () => true;
+    if (tk.t === 'NOT') { pos++; const inner = parseUnary(); return (m) => !inner(m); }
+    if (tk.t === '(') {
+      pos++;
+      const inner = parseOr();
+      if (peek() && peek().t === ')') pos++;
+      return inner;
+    }
+    if (tk.t === 'TERM') {
+      pos++;
+      if (!tk.text.trim()) return () => true;
+      const re = cnoMarketTermRegex(tk.text, tk.exact);
+      return (m) => re.test(String(m || '').trim());
+    }
+    pos++; // a stray AND / OR / )
+    return () => true;
+  };
+  if (!toks.length) return () => true;
+  try { return parseOr(); } catch (e) { return () => true; }
+}
+
+function cnoMarketMatches(query, market) {
+  if (!String(query || '').trim()) return true;
+  return cnoParseMarketQuery(query)(market);
+}
+
 const CNO_SHARP_CONFIG_KEY = 'sharpBookConfig';
 const CNO_SHARP_DEFAULTS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTS09M-p05Qs9ZTzM2VtV5S7g9i9HA3Fw7XqwH_Sv7h8xYwyoixibXoCxPx46Ojxex0l76o5oAEJuWe/pub?gid=1989758400&single=true&output=csv';
 const CNO_SHARP_EXCHANGES = ['PX', 'NV', 'KI']; // need a minimum liquidity
@@ -559,6 +654,7 @@ function parseSharpDefaultsCsv(text) {
   const col = (name) => header.indexOf(name);
   const iKey = col('sportorleague'), iBook = col('sportsbook'), iMode = col('averageorweighted');
   const iPct = col('percentage'), iLiq = col('minimumliquidity'), iType = col('markettype');
+  const iMarket = col('market'); // blank = all markets
   if (iKey === -1 || iBook === -1) return null;
   const sets = [];
   lines.slice(1).forEach(l => {
@@ -567,10 +663,13 @@ function parseSharpDefaultsCsv(text) {
     const code = (c[iBook] || '').trim().toUpperCase();
     if (!key || !code) return;
     const marketType = cnoSharpMarketType(iType === -1 ? '' : c[iType]);
-    let set = sets.find(s => s.key.toLowerCase() === key.toLowerCase() && s.marketType === marketType);
+    const market = iMarket === -1 ? '' : String(c[iMarket] || '').trim();
+    let set = sets.find(s => s.key.toLowerCase() === key.toLowerCase() && s.marketType === marketType
+      && (s.market || '').toLowerCase() === market.toLowerCase());
     if (!set) {
       const mode = /^w/i.test(iMode === -1 ? '' : (c[iMode] || '')) ? 'weighted' : 'average';
       set = { key, marketType, mode, books: [] };
+      if (market) set.market = market;
       sets.push(set);
     }
     if (set.books.some(b => b.code === code)) return;
@@ -601,9 +700,19 @@ function cnoIsPlayerMarket(market) {
 function cnoFindSharpSet(config, sport, league, market) {
   if (!config || !Array.isArray(config.sets)) return null;
   const type = cnoIsPlayerMarket(market) ? 'player' : 'nonplayer';
-  const find = (k, t) => k && config.sets.find(s => s.key.toLowerCase() === String(k).trim().toLowerCase()
-    && cnoSharpMarketType(s.marketType) === t && s.books && s.books.length);
-  for (const k of [league, sport, 'All']) {
+  const usable = (s) => s.books && s.books.length;
+  const keyIs = (s, k) => k && s.key.toLowerCase() === String(k).trim().toLowerCase();
+  const typeIs = (s, t) => cnoSharpMarketType(s.marketType) === t;
+  const levels = [league, sport, 'All'];
+  // 1. Sets for a specific market that this line's market matches (league, then sport, then All)
+  for (const k of levels) {
+    const hits = config.sets.filter(s => usable(s) && keyIs(s, k) && String(s.market || '').trim() && cnoMarketMatches(s.market, market));
+    const hit = hits.find(s => typeIs(s, type)) || hits.find(s => typeIs(s, 'all'));
+    if (hit) return hit;
+  }
+  // 2. Sets for all markets: league, then sport, then All; the market type before "all"
+  const find = (k, t) => config.sets.find(s => usable(s) && keyIs(s, k) && !String(s.market || '').trim() && typeIs(s, t));
+  for (const k of levels) {
     const hit = find(k, type) || find(k, 'all');
     if (hit) return hit;
   }
@@ -615,7 +724,7 @@ function cnoFindSharpSet(config, sport, league, market) {
 // ====================================================
 
 // Where "Generated by CNO's Little Helper" links (the Discord copies)
-const CNO_LH_SITE_URL = 'https://github.com/tsarstruckphl/CNOsLittleHelper/releases';
+const CNO_LH_SITE_URL = 'https://cnoslittlehelper.pages.dev/';
 
 const CNO_ICON_PATHS = {
   apply: '<path d="M5 19l2.8-7.4A1 1 0 0 1 8.7 11H21a1 1 0 0 1 1 1.2l-1 5.2A2 2 0 0 1 19 19H5zM5 19a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v2"/>',
@@ -692,7 +801,8 @@ const CNO_STORAGE_NOT_BACKED_UP = [
   'cno_last_update_check', 'cno_checked_version', 'updateAvailable', 'latestVersion',
   'downloadUrl', 'releasePageUrl',
   'cno_team_abbr_cache', 'cno_market_abbr_cache', // Devigger comment abbreviations (Google Sheet copies)
-  'cno_ev_slip' // the EV Bet Slip's current legs and boost (temporary)
+  'cno_ev_slip', // the EV Bet Slip's current legs and boost (temporary)
+  'cno_sharp_defaults_offered', 'cno_sharp_defaults_added' // default sharp sets already offered / last batch added on update
 ];
 
 function cnoBackupHelperKeys() {
@@ -944,10 +1054,10 @@ function cnoParseTransferXml(text) {
   return out;
 }
 
-// Sets match by sport/league + market type
-function cnoSharpSetId(s) { return `${String(s.key).toLowerCase()}|${cnoSharpMarketType(s.marketType)}`; }
+// Sets match by sport/league + market type + specific market
+function cnoSharpSetId(s) { return `${String(s.key).toLowerCase()}|${cnoSharpMarketType(s.marketType)}|${String(s.market || '').trim().toLowerCase()}`; }
 function cnoSharpSetLabel(s) {
-  return `${s.key === 'All' ? 'All sports & leagues' : s.key} · ${cnoSharpMarketLabel(cnoSharpMarketType(s.marketType))} · ${s.mode === 'weighted' ? 'Weighted' : 'Average'}`;
+  return `${s.key === 'All' ? 'All sports & leagues' : s.key} · ${cnoSharpMarketLabel(cnoSharpMarketType(s.marketType))}${String(s.market || '').trim() ? ` · ${s.market}` : ''} · ${s.mode === 'weighted' ? 'Weighted' : 'Average'}`;
 }
 
 // ====================================================

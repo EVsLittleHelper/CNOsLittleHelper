@@ -340,7 +340,7 @@ function buildPicker(container, src) {
     const holder = el('div');
     sets.filter(s => s.key === key).forEach(s => {
       const books = (s.books || []).map(b => b.code + (s.mode === 'weighted' && b.weight != null ? ` ${b.weight}%` : '')).join(', ');
-      mkItem(`${cnoSharpMarketLabel(cnoSharpMarketType(s.marketType))} · ${s.mode === 'weighted' ? 'Weighted' : 'Average'} (${books || 'no books'})`, { kind: 'set', set: s }, holder);
+      mkItem(`${cnoSharpMarketLabel(cnoSharpMarketType(s.marketType))}${String(s.market || '').trim() ? ` · ${s.market}` : ''} · ${s.mode === 'weighted' ? 'Weighted' : 'Average'} (${books || 'no books'})`, { kind: 'set', set: s }, holder);
     });
     const mine = boxes.slice(start).map(b => b.cb);
     groupHead(sBox, key === 'All' ? 'All sports & leagues' : key, () => mine);

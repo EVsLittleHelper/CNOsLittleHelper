@@ -545,16 +545,30 @@ function cnoSlipDeviggerUrl(c) {
   return `http://crazyninjamike.com/Public/sportsbooks/sportsbook_devigger.aspx?${p.toString()}`;
 }
 
+// "NBA " when every leg is from one league, "Basketball " when they share a sport, else ""
+function cnoSlipParlayScope() {
+  const uniq = (k) => Array.from(new Set(cnoSlip.legs.map(l => String(l[k] || '').trim()).filter(Boolean)));
+  const leagues = uniq('league');
+  if (leagues.length === 1 && cnoSlip.legs.every(l => String(l.league || '').trim())) return `${leagues[0]} `;
+  const sports = uniq('sport');
+  if (sports.length === 1 && cnoSlip.legs.every(l => String(l.sport || '').trim())) return `${sports[0]} `;
+  return '';
+}
+
 function cnoSlipShareText(c) {
   const pct1 = (x) => `${(x * 100).toFixed(1)}%`;
   const sign1 = (x) => `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%`;
   const n = cnoSlip.legs.length;
   const odds = cnoSlipShownOdds(c);
   const boosted = c.boost > 0 ? cnoSlipAmerican(c.bd) : '';
-  const lines = cnoShareHeaderLines({
-    book: cnoSlip.book, betName: `${n}-leg parlay`, market: '', odds, boosted, boostPct: c.boost,
-    url: cnoSlipBetUrl(), event: '', dateText: ''
-  });
+  // One leg: the header the Calc popup's copy uses (bet, market, event and time)
+  const one = n === 1 ? cnoSlip.legs[0] : null;
+  const w1 = one ? cnoSlipWhenParts(one) : null;
+  const lines = cnoShareHeaderLines(one
+    ? { book: cnoSlip.book, betName: one.betName, market: one.market, odds, boosted, boostPct: c.boost,
+        url: cnoSlipBetUrl(), event: one.event, dateText: w1.time ? `${w1.day} at ${w1.time}` : '' }
+    : { book: cnoSlip.book, betName: `${cnoSlipParlayScope()}${n}-leg parlay`, market: '', odds, boosted, boostPct: c.boost,
+        url: cnoSlipBetUrl(), event: '', dateText: '' });
   lines.push('', `Odds: ${boosted || odds}; **EV: ${pct1(c.ev)}**`, '');
 
   const abbr = cnoDevigMethodAbbrev();
@@ -709,6 +723,7 @@ function cnoSlipRender(force) {
   } else {
     bar.appendChild(cnoSlipEl('span', 'cno-slip-ttl-text', 'EV Bet Slip'));
     bar.appendChild(cnoSlipEl('span', 'cno-slip-pill-book', cnoSlip.bookCode));
+    if (c.boost > 0) bar.appendChild(cnoSlipEl('span', 'cno-slip-boost-tag', `+${c.boost}% boost`));
     const right = cnoSlipEl('span', 'cno-slip-bar-right');
     if (c.sgp) right.appendChild(cnoSlipEl('span', 'cno-slip-sgp', 'SGP'));
     else {

@@ -4,7 +4,7 @@ const CNO_IS_FIREFOX_BUILD = !!(chrome.runtime.getManifest().browser_specific_se
 const CNO_UPDATE_CHECKS_ENABLED = !CNO_IS_FIREFOX_BUILD;
 const UPGRADE_MENU_ID = 'cno-upgrade-menu';
 
-const GITHUB_RELEASE_API = 'https://api.github.com/repos/tsarstruckphl/CNOsLittleHelper/releases/latest';
+const GITHUB_RELEASE_API = 'https://api.github.com/repos/EVsLittleHelper/CNOsLittleHelper/releases/latest';
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const UPDATE_ALARM_NAME = 'cno-update-check';
 
@@ -173,4 +173,105 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg && msg.type === 'cno-open-transfer' && sender.id === chrome.runtime.id) {
     chrome.tabs.create({ url: chrome.runtime.getURL('transfer.html' + (msg.tab === 'share' ? '#share' : '')) });
   }
+});
+
+// ====================================================
+// NEW DEFAULT SHARP BOOK SETS, ON UPDATE
+// After the extension updates, read the defaults sheet and add any default set (sport or league +
+// market type + market) that's new since the last check. A combination the user already has is
+// never changed, and defaults offered before (even ones the user later deleted) aren't added
+// again. What was added is noted for the Set Up Sharp Books page (with Undo) and the Options page.
+// ====================================================
+
+const CNO_BG_SHARP_CONFIG_KEY = 'sharpBookConfig';
+const CNO_BG_SHARP_OFFERED_KEY = 'cno_sharp_defaults_offered'; // [set ids] defaults already offered
+const CNO_BG_SHARP_ADDED_KEY = 'cno_sharp_defaults_added';     // { at, version, sets: [...] } last batch added
+const CNO_BG_SHARP_DEFAULTS_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTS09M-p05Qs9ZTzM2VtV5S7g9i9HA3Fw7XqwH_Sv7h8xYwyoixibXoCxPx46Ojxex0l76o5oAEJuWe/pub?gid=1989758400&single=true&output=csv';
+
+function cnoBgCsvLine(line) {
+  const out = [];
+  let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out.map(v => v.trim());
+}
+function cnoBgMarketType(v) {
+  const t = String(v || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (t === 'player' || t === 'players') return 'player';
+  if (t === 'nonplayer' || t === 'nonplayers') return 'nonplayer';
+  return 'all';
+}
+function cnoBgNumber(v) { const n = parseFloat(String(v == null ? '' : v).replace(/[$,%\s]/g, '')); return isFinite(n) ? n : null; }
+function cnoBgSetId(s) { return `${String(s.key).toLowerCase()}|${cnoBgMarketType(s.marketType)}|${String(s.market || '').trim().toLowerCase()}`; }
+
+// Same reading as the sharp books page (config.js parseSharpDefaultsCsv)
+function cnoBgParseDefaults(text) {
+  const lines = String(text || '').split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) return [];
+  const header = cnoBgCsvLine(lines[0]).map(h => h.toLowerCase().replace(/[^a-z]/g, ''));
+  const col = (n) => header.indexOf(n);
+  const iKey = col('sportorleague'), iBook = col('sportsbook'), iMode = col('averageorweighted');
+  const iPct = col('percentage'), iLiq = col('minimumliquidity'), iType = col('markettype'), iMarket = col('market');
+  if (iKey === -1 || iBook === -1) return [];
+  const sets = [];
+  lines.slice(1).forEach(l => {
+    const c = cnoBgCsvLine(l);
+    const key = (c[iKey] || '').trim();
+    const code = (c[iBook] || '').trim().toUpperCase();
+    if (!key || !code) return;
+    const marketType = cnoBgMarketType(iType === -1 ? '' : c[iType]);
+    const market = iMarket === -1 ? '' : String(c[iMarket] || '').trim();
+    let set = sets.find(s => cnoBgSetId(s) === cnoBgSetId({ key, marketType, market }));
+    if (!set) {
+      set = { key: key.toLowerCase() === 'all' ? 'All' : key, marketType, mode: /^w/i.test(iMode === -1 ? '' : (c[iMode] || '')) ? 'weighted' : 'average', books: [] };
+      if (market) set.market = market;
+      sets.push(set);
+    }
+    if (set.books.some(b => b.code === code)) return;
+    const book = { code };
+    const w = iPct === -1 ? null : cnoBgNumber(c[iPct]);
+    const liq = iLiq === -1 ? null : cnoBgNumber(c[iLiq]);
+    if (w !== null) book.weight = w;
+    if (liq !== null) book.minLiq = liq;
+    set.books.push(book);
+  });
+  return sets;
+}
+
+async function cnoSyncNewSharpDefaults() {
+  let defaults;
+  try {
+    const r = await fetch(CNO_BG_SHARP_DEFAULTS_URL, { cache: 'no-store' });
+    if (!r.ok) return;
+    defaults = cnoBgParseDefaults(await r.text());
+  } catch (e) { return; } // try again on the next update
+  if (!defaults.length) return;
+  const d = await chrome.storage.local.get([CNO_BG_SHARP_CONFIG_KEY, CNO_BG_SHARP_OFFERED_KEY]);
+  const config = d[CNO_BG_SHARP_CONFIG_KEY];
+  const offeredList = Array.isArray(d[CNO_BG_SHARP_OFFERED_KEY]) ? d[CNO_BG_SHARP_OFFERED_KEY] : null;
+  const offered = new Set(offeredList || []);
+  const allIds = defaults.map(cnoBgSetId);
+  const out = { [CNO_BG_SHARP_OFFERED_KEY]: Array.from(new Set([...offered, ...allIds])) };
+
+  // Not set up yet: the first setup starts from the whole sheet anyway
+  if (config && Array.isArray(config.sets)) {
+    const have = new Set(config.sets.map(cnoBgSetId));
+    // First run of this check: anything not in the user's setup counts as new
+    const fresh = defaults.filter(s => !have.has(cnoBgSetId(s)) && (offeredList === null || !offered.has(cnoBgSetId(s))));
+    if (fresh.length) {
+      out[CNO_BG_SHARP_CONFIG_KEY] = Object.assign({}, config, { sets: config.sets.concat(fresh) });
+      out[CNO_BG_SHARP_ADDED_KEY] = { at: Date.now(), version: chrome.runtime.getManifest().version, sets: fresh };
+    }
+  }
+  await chrome.storage.local.set(out);
+}
+
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details && details.reason === 'update') cnoSyncNewSharpDefaults();
 });

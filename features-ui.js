@@ -223,6 +223,9 @@ function updateDeviggerLink(popup) {
     const textOf = (suffix) => {
       const el = activeTab.querySelector(`[id^="PopupCalc"][id$="${suffix}"]`) || popup.querySelector(`[id^="PopupCalc"][id$="${suffix}"]`);
       if (!el) return '';
+      // The book's name becomes our link (skipped by getCleanCellText), so read the link's text
+      const link = el.querySelector('a.cno-calc-book-link');
+      if (link) return link.textContent.replace(/\s+/g, ' ').trim();
       return (typeof getCleanCellText === 'function' ? getCleanCellText(el) : el.textContent).replace(/\s+/g, ' ').trim();
     };
     cnoSyncCalcShare(table, {
@@ -619,7 +622,7 @@ function processUpdateBannerAlert() {
 
     const currentVersion = chrome.runtime.getManifest().version;
     const iconUrl = chrome.runtime.getURL('icons/icon16.png');
-    const releaseUrl = data.releasePageUrl || 'https://github.com/tsarstruckphl/CNOsLittleHelper/releases/latest';
+    const releaseUrl = data.releasePageUrl || 'https://github.com/EVsLittleHelper/CNOsLittleHelper/releases/latest';
 
     const banner = document.createElement('div');
     banner.id = 'cno-update-banner-alert';

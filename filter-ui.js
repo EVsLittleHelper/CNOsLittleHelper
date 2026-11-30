@@ -6442,7 +6442,7 @@ function cnoOpenSharpPopup(btn, anchor) {
   const head = cnoSharpEl('div', 'cno-sharp-head');
   head.appendChild(cnoSharpEl('span', 'cno-sharp-title', 'Custom sharp FV'));
   const typeShort = { player: 'Player', nonplayer: 'Non-player' }[cnoSharpMarketType(info.set.marketType)];
-  head.appendChild(cnoSharpEl('span', 'cno-sharp-tag', [info.set.key, typeShort, info.set.mode === 'weighted' ? 'weighted' : 'average'].filter(Boolean).join(' · ')));
+  head.appendChild(cnoSharpEl('span', 'cno-sharp-tag', [info.set.key, typeShort, String(info.set.market || '').trim(), info.set.mode === 'weighted' ? 'weighted' : 'average'].filter(Boolean).join(' · ')));
   head.appendChild(cnoSharpEl('span', 'cno-sharp-spacer'));
   const refresh = cnoSharpEl('button', 'cno-sharp-iconbtn', '↻');
   refresh.type = 'button';
@@ -7647,7 +7647,13 @@ function cnoSpreadOddsToken(am) {
 
 function cnoLowHoldShareText() {
   const byId = (id) => document.getElementById(`ContentPlaceHolderMain_ContentPlaceHolderRight_${id}`) || document.getElementById(id);
-  const text = (id) => { const el = byId(id); return el ? (typeof getCleanCellText === 'function' ? getCleanCellText(el) : el.textContent).replace(/\s+/g, ' ').trim() : ''; };
+  const text = (id) => {
+    const el = byId(id);
+    if (!el) return '';
+    const link = el.querySelector('a.cno-calc-book-link'); // the book's name, once it's our link
+    if (link) return link.textContent.replace(/\s+/g, ' ').trim();
+    return (typeof getCleanCellText === 'function' ? getCleanCellText(el) : el.textContent).replace(/\s+/g, ' ').trim();
+  };
   const inA = document.getElementById(CNO_LH_ODDS_A_ID), inB = document.getElementById(CNO_LH_ODDS_B_ID);
   if (!inA || !inB) return '';
   const oddsA = cnoShareSignedOdds(inA.value.trim()), oddsB = cnoShareSignedOdds(inB.value.trim());

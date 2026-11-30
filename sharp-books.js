@@ -53,8 +53,10 @@ function sbNormalize(config) {
     s.marketType = cnoSharpMarketType(s.marketType);
     s.mode = s.mode === 'weighted' ? 'weighted' : 'average';
     s.books = Array.isArray(s.books) ? s.books.filter(b => b && b.code) : [];
+    s.market = String(s.market || '').trim(); // '' = all markets
   });
-  c.sets.sort((a, b) => sbSortKey(a.key).localeCompare(sbSortKey(b.key)) || (SB_TYPE_ORDER[a.marketType] - SB_TYPE_ORDER[b.marketType]));
+  c.sets.sort((a, b) => sbSortKey(a.key).localeCompare(sbSortKey(b.key)) || (SB_TYPE_ORDER[a.marketType] - SB_TYPE_ORDER[b.marketType])
+    || (a.market ? 1 : 0) - (b.market ? 1 : 0) || a.market.localeCompare(b.market));
   return c;
 }
 
@@ -62,9 +64,10 @@ function sbNormalize(config) {
 function sbClean(config) {
   return {
     devigMethod: config.devigMethod,
-    sets: config.sets.map(s => ({
+    sets: config.sets.map(s => Object.assign({
       key: s.key,
-      marketType: s.marketType,
+      marketType: s.marketType
+    }, String(s.market || '').trim() ? { market: String(s.market).trim() } : {}, {
       mode: s.mode,
       books: s.books.map(b => {
         const out = { code: b.code };
@@ -135,6 +138,7 @@ function sbRenderSet(s) {
     sbEl('span', { class: 'set-name', text: s.key === 'All' ? 'All sports & leagues' : s.key }),
     sbEl('span', { class: 'set-kind', text: kind === 'all' ? 'Fallback' : kind }),
     sbEl('span', { class: 'set-type type-' + s.marketType, text: cnoSharpMarketLabel(s.marketType) }),
+    s.market ? sbEl('span', { class: 'set-market', text: s.market, title: 'Only markets matching this' }) : null,
     sbEl('span', { class: 'spacer' }),
     seg,
     sbEl('button', {
@@ -144,6 +148,7 @@ function sbRenderSet(s) {
   ]));
 
   const body = sbEl('div', { class: 'set-body' });
+  body.appendChild(sbRenderMarketRow(s));
 
   // Book checkboxes
   const codes = sbBooks.map(b => b.shortCode);
@@ -193,6 +198,54 @@ function sbRenderSet(s) {
   card.appendChild(body);
   sbUpdateSetFoot(card, foot, s);
   return card;
+}
+
+// "Specific market": a checkbox, then the market (CNO search syntax) and a search button.
+// Unchecking clears it (the set then covers all markets).
+function sbRenderMarketRow(s) {
+  const row = sbEl('div', { class: 'market-row' + (s.market ? '' : ' off') });
+  const cb = sbEl('input', { type: 'checkbox' });
+  cb.checked = !!s.market || !!s._marketOn;
+  const input = sbEl('input', { type: 'text', class: 'market-input', placeholder: 'e.g. "Player Goals" OR "Player Assists"', spellcheck: 'false' });
+  input.value = s.market || '';
+  input.disabled = !cb.checked;
+  const search = sbEl('button', { type: 'button', class: 'market-search', title: 'Search market names', text: '🔍' });
+  search.disabled = !cb.checked;
+  const msg = sbEl('span', { class: 'market-msg' });
+  const check = () => {
+    const m = input.value.trim();
+    const dup = m && sbSetExists(s.key, s.marketType, m, s);
+    msg.textContent = dup ? 'Another set already has this market.' : (cb.checked && !m ? 'Type a market (blank = all markets).' : '');
+    input.classList.toggle('bad', !!dup);
+  };
+  const commit = () => {
+    const m = input.value.trim();
+    if (m && sbSetExists(s.key, s.marketType, m, s)) { check(); return; }
+    s.market = m;
+    const head = row.closest('.set') && row.closest('.set').querySelector('.set-head');
+    let chip = head && head.querySelector('.set-market');
+    if (head && m && !chip) { chip = sbEl('span', { class: 'set-market' }); head.insertBefore(chip, head.querySelector('.spacer')); }
+    if (chip) { if (m) chip.textContent = m; else chip.remove(); }
+    row.classList.toggle('off', !cb.checked);
+    check();
+    sbUpdateSaveBar();
+  };
+  cb.addEventListener('change', () => {
+    s._marketOn = cb.checked;
+    if (!cb.checked) input.value = '';
+    input.disabled = !cb.checked;
+    search.disabled = !cb.checked;
+    commit();
+    if (cb.checked) input.focus();
+  });
+  input.addEventListener('input', commit);
+  search.addEventListener('click', () => sbOpenMarketSearch(s.key, input, commit));
+  row.appendChild(sbEl('label', { class: 'market-on' }, [cb, 'Specific market']));
+  row.appendChild(input);
+  row.appendChild(search);
+  row.appendChild(msg);
+  check();
+  return row;
 }
 
 function sbNumberInput(book, field, isBad, set) {
@@ -249,15 +302,23 @@ function sbRenderAddSelect() {
   sbSyncAddButton();
 }
 
-function sbSetExists(key, type) {
-  return sbConfig.sets.some(s => s.key.toLowerCase() === String(key).toLowerCase() && s.marketType === type);
+function sbSetExists(key, type, market, except) {
+  const m = String(market || '').trim().toLowerCase();
+  return sbConfig.sets.some(s => s !== except && s.key.toLowerCase() === String(key).toLowerCase() && s.marketType === type
+    && String(s.market || '').trim().toLowerCase() === m);
 }
 
 function sbSyncAddButton() {
   const key = $('addSet').value, type = $('addType').value;
-  const exists = key && sbSetExists(key, type);
-  $('addBtn').disabled = !key || exists;
-  $('addMsg').textContent = exists ? 'That set already exists.' : '';
+  const useMarket = $('addMarketOn').checked;
+  const market = useMarket ? $('addMarket').value.trim() : '';
+  const exists = key && sbSetExists(key, type, market);
+  const needsMarket = useMarket && !market;
+  $('addBtn').disabled = !key || exists || needsMarket;
+  $('addMsg').textContent = exists ? 'That set already exists.' : (key && needsMarket ? 'Type a market, or uncheck "Specific market".' : '');
+  $('addMarketWrap').classList.toggle('off', !useMarket);
+  $('addMarket').disabled = !useMarket;
+  $('addMarketSearch').disabled = !useMarket || !key;
 }
 
 function sbUpdateSaveBar() {
@@ -301,12 +362,21 @@ function sbInit() {
 
   $('addSet').addEventListener('change', sbSyncAddButton);
   $('addType').addEventListener('change', sbSyncAddButton);
+  $('addMarketOn').addEventListener('change', () => { if (!$('addMarketOn').checked) $('addMarket').value = ''; sbSyncAddButton(); });
+  $('addMarket').addEventListener('input', sbSyncAddButton);
+  $('addMarketSearch').addEventListener('click', () => {
+    const key = $('addSet').value;
+    if (key) sbOpenMarketSearch(key, $('addMarket'), sbSyncAddButton);
+  });
   $('addBtn').addEventListener('click', () => {
     const key = $('addSet').value, type = $('addType').value;
-    if (!key || sbSetExists(key, type)) return;
-    sbConfig.sets.push({ key, marketType: type, mode: 'average', books: [] });
+    const market = $('addMarketOn').checked ? $('addMarket').value.trim() : '';
+    if (!key || sbSetExists(key, type, market) || ($('addMarketOn').checked && !market)) return;
+    sbConfig.sets.push({ key, marketType: type, market, mode: 'average', books: [] });
     sbConfig = sbNormalize(sbConfig);
     $('addSet').value = '';
+    $('addMarketOn').checked = false;
+    $('addMarket').value = '';
     sbRender();
   });
 
@@ -364,3 +434,141 @@ function sbInit() {
 }
 
 document.addEventListener('DOMContentLoaded', sbInit);
+
+// ---------- market name search (like the filter panel's 🔍) ----------
+// Lists CNO's market names for the set's league or sport (all of them for "All") from the market
+// sheets, seen in the last 30 days. Picked names go in as "Name" OR "Name" (exact matches).
+
+const SB_MARKET_SHEETS = {
+  sport: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTS09M-p05Qs9ZTzM2VtV5S7g9i9HA3Fw7XqwH_Sv7h8xYwyoixibXoCxPx46Ojxex0l76o5oAEJuWe/pub?gid=0&single=true&output=csv',
+  league: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTS09M-p05Qs9ZTzM2VtV5S7g9i9HA3Fw7XqwH_Sv7h8xYwyoixibXoCxPx46Ojxex0l76o5oAEJuWe/pub?gid=461603785&single=true&output=csv'
+};
+let sbMarketLists = null; // Promise<{ sport: [{category, market}], league: [...] }>
+
+function sbLoadMarketLists() {
+  if (sbMarketLists) return sbMarketLists;
+  const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const parse = (text) => String(text || '').split(/\r?\n/).slice(1).map(l => parseCsvLine(l)).filter(c => c.length >= 3 && c[0] && c[1])
+    .filter(c => { const t = new Date(c[2]).getTime(); return !isFinite(t) || t >= cutoff; })
+    .map(c => ({ category: c[0].trim(), market: c[1].trim() }));
+  const get = (url) => fetch(url).then(r => (r.ok ? r.text() : '')).catch(() => '');
+  sbMarketLists = Promise.all([get(SB_MARKET_SHEETS.sport), get(SB_MARKET_SHEETS.league)])
+    .then(([sp, lg]) => ({ sport: parse(sp), league: parse(lg) }));
+  return sbMarketLists;
+}
+
+function sbOpenMarketSearch(key, targetInput, onChange) {
+  const old = document.getElementById('sb-market-modal');
+  if (old) old.remove();
+  const kind = cnoSharpSetKind(key); // 'all' | 'sport' | 'league'
+  const picked = new Set();
+
+  const modal = sbEl('div', { id: 'sb-market-modal', class: 'sb-modal' });
+  const box = sbEl('div', { class: 'sb-modal-box' });
+  const head = sbEl('div', { class: 'sb-modal-head' }, [
+    sbEl('div', null, [
+      sbEl('div', { class: 'sb-modal-title', text: '🔍 Market name search' }),
+      sbEl('div', { class: 'sb-modal-sub', text: kind === 'all' ? 'All sports' : `Markets for ${key}` })
+    ])
+  ]);
+  const close = () => { modal.remove(); document.removeEventListener('keydown', onKey, true); };
+  const x = sbEl('button', { type: 'button', class: 'sb-modal-x', text: '✕', onclick: close });
+  head.appendChild(x);
+  const search = sbEl('input', { type: 'text', class: 'sb-modal-search', placeholder: 'Type to search markets…' });
+  const list = sbEl('div', { class: 'sb-modal-list' }, [sbEl('div', { class: 'empty', text: 'Loading markets…' })]);
+  const preview = sbEl('input', { type: 'text', class: 'sb-modal-preview', readonly: true, placeholder: 'Selected markets' });
+  const insert = sbEl('button', { type: 'button', class: 'primary', text: 'Insert markets' });
+  insert.disabled = true;
+  const foot = sbEl('div', { class: 'sb-modal-foot' }, [preview, sbEl('button', { type: 'button', text: 'Cancel', onclick: close }), insert]);
+  box.appendChild(head);
+  box.appendChild(sbEl('div', { class: 'sb-modal-body' }, [search, list]));
+  box.appendChild(foot);
+  modal.appendChild(box);
+  modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(modal);
+  search.focus();
+
+  const syncPreview = () => {
+    preview.value = Array.from(picked).map(m => `"${m}"`).join(' OR ');
+    insert.disabled = !picked.size;
+  };
+  insert.addEventListener('click', () => {
+    if (!picked.size) return;
+    const add = Array.from(picked).map(m => `"${m}"`).join(' OR ');
+    const cur = targetInput.value.trim();
+    targetInput.value = cur ? `${cur} OR ${add}` : add;
+    close();
+    if (onChange) onChange();
+  });
+
+  let markets = [];
+  const render = () => {
+    const q = search.value.trim().toLowerCase();
+    list.textContent = '';
+    const shown = markets.filter(m => !q || m.toLowerCase().includes(q));
+    if (!shown.length) { list.appendChild(sbEl('div', { class: 'empty', text: markets.length ? 'No markets match.' : "Couldn't load the market list. You can still type a market." })); return; }
+    shown.slice(0, 400).forEach(m => {
+      const cb = sbEl('input', { type: 'checkbox' });
+      cb.checked = picked.has(m);
+      cb.addEventListener('change', () => { if (cb.checked) picked.add(m); else picked.delete(m); syncPreview(); });
+      list.appendChild(sbEl('label', { class: 'sb-modal-item' }, [cb, m]));
+    });
+  };
+  search.addEventListener('input', render);
+  sbLoadMarketLists().then(({ sport, league }) => {
+    const src = kind === 'league' ? league : sport;
+    const want = String(key).toLowerCase();
+    const rows = kind === 'all' ? src : src.filter(r => r.category.toLowerCase() === want);
+    markets = Array.from(new Set(rows.map(r => r.market))).sort((a, b) => a.localeCompare(b));
+    render();
+  });
+}
+
+// ---------- default sets added on an update ----------
+// background.js adds new default sets after an update and leaves a note here, with Undo
+
+const SB_ADDED_KEY = 'cno_sharp_defaults_added';
+
+function sbShowAddedNotice() {
+  chrome.storage.local.get([SB_ADDED_KEY], (d) => {
+    const added = d && d[SB_ADDED_KEY];
+    const box = $('addedNotice');
+    if (!box) return;
+    box.textContent = '';
+    box.hidden = !(added && Array.isArray(added.sets) && added.sets.length);
+    if (box.hidden) return;
+    const n = added.sets.length;
+    box.appendChild(sbEl('b', { text: `Added ${n} new default sharp book set${n === 1 ? '' : 's'}${added.version ? ` with version ${added.version}` : ''}` }));
+    const acts = sbEl('span', { class: 'acts' });
+    acts.appendChild(sbEl('button', { type: 'button', text: 'Undo', onclick: sbUndoAdded }));
+    acts.appendChild(sbEl('button', { type: 'button', text: 'Dismiss', onclick: () => chrome.storage.local.remove(SB_ADDED_KEY, sbShowAddedNotice) }));
+    box.appendChild(acts);
+    box.appendChild(sbEl('ul', null, added.sets.map(s => sbEl('li', { text: cnoSharpSetLabel(s).replace(/ · (Weighted|Average)$/, '') }))));
+  });
+}
+
+// Takes the added sets back out (only ones still as they were added; edited ones stay)
+function sbUndoAdded() {
+  chrome.storage.local.get([SB_ADDED_KEY, CNO_SHARP_CONFIG_KEY], (d) => {
+    const added = d[SB_ADDED_KEY];
+    const stored = d[CNO_SHARP_CONFIG_KEY];
+    if (!added || !stored || !Array.isArray(stored.sets)) { chrome.storage.local.remove(SB_ADDED_KEY, sbShowAddedNotice); return; }
+    const same = (a, b) => JSON.stringify(sbClean(sbNormalize({ sets: [a] })).sets[0]) === JSON.stringify(sbClean(sbNormalize({ sets: [b] })).sets[0]);
+    const next = Object.assign({}, stored, {
+      sets: stored.sets.filter(s => !added.sets.some(a => cnoSharpSetId(a) === cnoSharpSetId(s) && same(a, s)))
+    });
+    chrome.storage.local.set({ [CNO_SHARP_CONFIG_KEY]: next }, () => {
+      chrome.storage.local.remove(SB_ADDED_KEY, () => {
+        sbConfig = sbNormalize(next);
+        sbSavedJson = JSON.stringify(sbClean(sbConfig));
+        sbRender();
+        sbShowAddedNotice();
+      });
+    });
+  });
+}
+
+sbShowAddedNotice();
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes[SB_ADDED_KEY]) sbShowAddedNotice(); });

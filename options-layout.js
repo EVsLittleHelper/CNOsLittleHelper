@@ -100,5 +100,29 @@
     syncVersion();
   }
 
+  // New default sharp book sets added by an update: a "New" tag on Devigging and a note in it
+  function syncAddedSharp() {
+    chrome.storage.local.get(['cno_sharp_defaults_added'], (d) => {
+      const added = d && d.cno_sharp_defaults_added;
+      const n = added && Array.isArray(added.sets) ? added.sets.length : 0;
+      const nav = document.querySelector('.side-nav a[data-section="devig"]');
+      let tag = nav && nav.querySelector('.nav-new');
+      if (nav && n && !tag) { tag = document.createElement('span'); tag.className = 'nav-new'; tag.textContent = 'New'; nav.insertBefore(tag, nav.querySelector('.nav-count')); }
+      if (tag && !n) tag.remove();
+      const sec = document.getElementById('devig');
+      let note = document.getElementById('sharpAddedNote');
+      if (sec && n && !note) {
+        note = document.createElement('div');
+        note.id = 'sharpAddedNote';
+        note.className = 'sharp-added-note';
+        sec.insertBefore(note, sec.querySelector('.setting-item'));
+      }
+      if (note && !n) note.remove();
+      if (note && n) note.textContent = `${n} new default sharp book set${n === 1 ? ' was' : 's were'} added with the last update. Open Set Up Sharp Books to see ${n === 1 ? 'it' : 'them'}.`;
+    });
+  }
+  syncAddedSharp();
+  chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.cno_sharp_defaults_added) syncAddedSharp(); });
+
   fromHash();
 })();

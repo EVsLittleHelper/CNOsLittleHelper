@@ -1,3 +1,10 @@
+1.2.6
+FEATURE ADDITIONS:
+-- Custom sharp book sets can target specific markets, using CNO's search syntax (quotes, OR, AND, -). By default, Circa for NFL player touchdowns and Circa-Pinny for NHL player goals.
+-- New default sharp book sets are added on update (yours are never changed)
+-- GitHub home moved to EVsLittleHelper (older versions need a manual reinstall to keep getting update notices)
+-- Firefox: moved to a new add-on listing. Back up your settings (Backup & Restore) in the old version, then install the new one and restore
+
 1.2.5
 FEATURE ADDITIONS:
 
