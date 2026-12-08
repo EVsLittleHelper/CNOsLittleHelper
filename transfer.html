@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="ext-phone.css">
   <title>Backup, Restore, Import &amp; Export - CNO's Little Helper</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -51,7 +53,7 @@
     .dev[hidden] { display: none; }
   </style>
 </head>
-<body>
+<body data-phone-title="Backup &amp; sharing">
   <div class="container">
     <h1><img src="icons/icon128.png" alt="">Backup, Restore, Import &amp; Export</h1>
     <p class="subtitle">
@@ -103,6 +105,7 @@
   </div>
 
   <script src="config.js"></script>
+  <script src="ext-phone.js"></script>
   <script src="transfer.js"></script>
 </body>
 </html>

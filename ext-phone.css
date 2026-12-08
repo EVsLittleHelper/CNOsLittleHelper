@@ -1,0 +1,43 @@
+/* Extension pages (Settings, Custom Sharp Books, Backup & sharing) in the phone layout (ext-phone.js) */
+html.lh-phone-wait body { visibility: hidden; }
+#lh-ext-bar { display: none; }
+html.lh-phone #lh-ext-bar {
+  position: sticky; top: 0; z-index: 900; display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 10px 0 4px;
+  background: #fff; border-bottom: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(15, 23, 42, .06);
+}
+#lh-ext-bar button { border: none; background: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #0f172a; border-radius: 10px; }
+#lh-ext-bar button:active { background: #f1f5f9; }
+#lh-ext-bar .lh-ext-title { font-weight: 800; font-size: 1.02rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.lh-phone body { padding: 0 !important; display: block !important; -webkit-text-size-adjust: 100%; }
+
+/* Custom Sharp Books, Backup & sharing: the page fills the screen */
+html.lh-phone .container { border: none; border-radius: 0; box-shadow: none; padding: 14px 14px 24px; max-width: none; box-sizing: border-box; }
+html.lh-phone .container > h1 { display: none; }
+html.lh-phone .savebar { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+html.lh-phone .tabs { overflow-x: auto; }
+html.lh-phone .tabs > * { flex: 0 0 auto; white-space: nowrap; }
+html.lh-phone .book-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+html.lh-phone .market-input { min-width: 0; }
+html.lh-phone .sb-modal-box { max-width: 96vw; max-height: 88vh; }
+
+/* Settings: one column of collapsible sections */
+html.lh-phone .page { max-width: none; padding: 10px 12px 28px; }
+html.lh-phone .top > img, html.lh-phone .top > div { display: none; }
+html.lh-phone .top { margin-bottom: 10px; }
+html.lh-phone .search { width: 100%; margin-left: 0; padding: 9px 12px; }
+html.lh-phone .search input { font-size: 16px; }
+html.lh-phone aside { display: none !important; }
+html.lh-phone .layout { display: block; }
+html.lh-phone .content:not(.searching) .opt-section { display: block; }
+html.lh-phone .opt-section { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; margin: 0 0 10px; padding: 0 14px; }
+html.lh-phone .opt-section > .sec-title { display: flex; align-items: center; gap: 8px; padding: 14px 0; cursor: pointer; user-select: none; }
+html.lh-phone .opt-section > .sec-title::after { content: "▾"; margin-left: auto; color: #94a3b8; font-size: .9rem; transition: transform .15s; }
+html.lh-phone .opt-section.lh-collapsed > .sec-title::after { transform: rotate(-90deg); }
+html.lh-phone .lh-sec-count { font-size: .74rem; font-weight: 600; color: #94a3b8; background: #f1f5f9; border-radius: 999px; padding: 1px 8px; }
+html.lh-phone .content:not(.searching) .opt-section.lh-collapsed > :not(.sec-title) { display: none !important; }
+html.lh-phone .content.searching .opt-section > .sec-title::after { content: none; }
+html.lh-phone .setting-item { padding-left: 0; padding-right: 0; }
+html.lh-phone label.setting-item { flex-wrap: nowrap; }
+html.lh-phone .setting-select, html.lh-phone .setting-item input[type="text"] { font-size: 16px; }
+html.lh-phone .content { background: none !important; border: none !important; box-shadow: none !important; padding: 0 !important; }
+html.lh-phone .setting-item input[type="text"], html.lh-phone .setting-item input[type="url"] { width: 100%; box-sizing: border-box; }

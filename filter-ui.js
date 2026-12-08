@@ -997,7 +997,7 @@ function setupFilterToggle() {
     optionsBtn.onclick = (e) => {
       e.stopPropagation();
       try {
-        chrome.runtime.sendMessage({ type: 'cno-open-options' });
+        chrome.runtime.sendMessage({ type: 'cno-open-options', sameTab: typeof lhMobileOn === 'function' && lhMobileOn() });
       } catch (err) {
         console.warn('CNO Helper: could not open the options page', err);
       }
@@ -3181,7 +3181,7 @@ function openApplyFilterModal(container) {
   cnoSetIconLabel(shareLink, 'swap', 'Import / Export filters');
   shareLink.addEventListener('click', (e) => {
     e.preventDefault();
-    try { chrome.runtime.sendMessage({ type: 'cno-open-transfer', tab: 'share' }); } catch (err) { /* ignore */ }
+    try { chrome.runtime.sendMessage({ type: 'cno-open-transfer', tab: 'share', sameTab: typeof lhMobileOn === 'function' && lhMobileOn() }); } catch (err) { /* ignore */ }
   });
   body.appendChild(shareLink);
 
@@ -3814,7 +3814,17 @@ function isCnoListPage() {
 }
 
 // Column indexes from the header row. Hedge columns are skipped: their values belong to a different filter.
+const cnoListColsCache = new WeakMap(); // table -> { key, cols }: the header rarely changes
 function getListTableColumns(table) {
+  const head = table.tHead;
+  const key = head ? head.textContent : '';
+  const hit = head && cnoListColsCache.get(table);
+  if (hit && hit.key === key) return Object.assign({}, hit.cols);
+  const cols = cnoListColsFrom(table);
+  if (head) cnoListColsCache.set(table, { key, cols: Object.assign({}, cols) });
+  return cols;
+}
+function cnoListColsFrom(table) {
   const cols = { sport: -1, league: -1, market: -1, betName: -1, sportsbook: -1, odds: -1, fairOdds: -1 };
   const ths = Array.from(table.querySelectorAll('thead th'));
   ths.forEach((th, i) => {
@@ -4062,6 +4072,9 @@ function getCalcRowDeviggerUrl(btn) {
     const boosted = cnoAddToAmericanOdds(finalOdds, surge);
     if (boosted) surgedOdds = boosted;
   }
+  // Full Wager Boost: the Devigger has no such boost type, so the boosted odds go in Final Odds
+  const fwb = cnoCurrentFullBoost();
+  if (fwb) surgedOdds = cnoFullWagerBoostOdds(finalOdds, fwb) || surgedOdds;
 
   let url = `http://crazyninjamike.com/Public/sportsbooks/sportsbook_devigger.aspx?autofill=1&LegOdds=${encodeURIComponent(legOdds)}&FinalOdds=${encodeURIComponent(surgedOdds.replace('+', ''))}`;
 
@@ -4467,7 +4480,10 @@ function processHedgeBookFilter() {
     pill.appendChild(closeBtn);
   }
 
-  const labelText = formatHedgeFilterLabel(cnoHedgeBookFilter);
+  // Few rows left: CNO's result count may be cutting the list short
+  const shown = table.querySelectorAll('tbody tr:not(.footable-row-detail):not(.cno-hedge-hidden)').length;
+  const labelText = formatHedgeFilterLabel(cnoHedgeBookFilter) +
+    (shown < 5 ? ` · Only ${shown} left: raise Result Count to see more` : '');
   const label = banner.querySelector('.cno-hedge-filter-label');
   if (label.textContent !== labelText) label.textContent = labelText;
 
@@ -5397,6 +5413,10 @@ function processMainTableModern() {
   const sportIdx = roles.indexOf('sport');
   const leagueIdx = roles.indexOf('league');
   const threshold = typeof cnoGameLiqThreshold === 'number' ? cnoGameLiqThreshold : 100;
+  // Nothing changed since the last pass (same rows, same text, same settings): skip the per-cell work
+  const body = table.tBodies[0];
+  const mainSig = `${pad}|${threshold}|${typeof cnoFvBoostState === 'function' ? cnoFvBoostState() : ''}|${body ? body.rows.length + ':' + body.textContent.length + ':' + body.textContent : ''}|${table.tHead ? table.tHead.textContent : ''}`;
+  if (table.dataset.lhMainDone === 'true' && table.lhMainSig === mainSig) return;
 
   const fairIdx = Array.from(table.querySelectorAll('thead th')).findIndex(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase() === 'fair odds');
   Array.from(table.querySelectorAll('thead th')).forEach((th, i) => {
@@ -5462,12 +5482,28 @@ function processMainTableModern() {
   table.classList.toggle('lh-has-league', sportIdx !== -1 && leagueIdx !== -1);
 
   table.dataset.lhMainDone = 'true';
+  // The signature after this pass's own changes (split cells, links), so the next tick can skip
+  const b2 = table.tBodies[0];
+  table.lhMainSig = `${pad}|${threshold}|${typeof cnoFvBoostState === 'function' ? cnoFvBoostState() : ''}|${b2 ? b2.rows.length + ':' + b2.textContent.length + ':' + b2.textContent : ''}|${table.tHead ? table.tHead.textContent : ''}`;
 }
 
 // "FV Devig ↗" (and "Sharp FV") to the right of the Calc button, shown while the Calc cell is
 // hovered. It's a separate element in the same cell (absolutely positioned, so it doesn't change
 // the row's height).
+// Building the link reads the whole row and the header, and this runs for every row every half
+// second; it only changes when the row's text or the page's boost does, so it's skipped otherwise
+const cnoFvPopSig = new WeakMap();
+function cnoFvBoostState() {
+  if (!window.location.pathname.toLowerCase().includes('odds-boost.aspx')) return '';
+  const t = document.querySelector('input[name$="RadioButtonListOddsBoostType"]:checked');
+  const v = (sel) => ((document.querySelector(sel) || {}).value || '');
+  return `${t ? t.value : ''}|${v('#spanBoostPercentage input[type="text"]')}|${v('#spanBoostOdds input[type="text"]')}`;
+}
 function updateFvDevigPop(td) {
+  const tr = td.parentNode;
+  const sig = `${tr ? tr.textContent.length + ':' + tr.textContent : ''}#${cnoFvBoostState()}`;
+  if (cnoFvPopSig.get(td) === sig) return;
+  cnoFvPopSig.set(td, sig);
   const btn = td.querySelector('input[type="button"][value="Calc"]');
   const url = btn && typeof getCalcRowDeviggerUrl === 'function' ? getCalcRowDeviggerUrl(btn) : null;
   let pop = td.querySelector('.cno-fv-pop');
@@ -5484,7 +5520,7 @@ function updateFvDevigPop(td) {
     link.target = '_blank';
     link.rel = 'noopener';
     link.title = 'Open this bet in the Devigger using the listed Fair Odds';
-    link.innerHTML = 'FV Devig <span aria-hidden="true">↗</span>';
+    link.innerHTML = 'Devigger <span aria-hidden="true">↗</span>';
     pop.appendChild(link);
     td.appendChild(pop);
   }
@@ -5542,21 +5578,44 @@ function cnoProbabilityToAmerican(p) {
   return american > 0 ? `+${american}` : String(american);
 }
 
-// Adds a surge amount to American odds, stepping across the gap between -100 and +100
-// (there are no odds in between): -110 + 20 = +110, -120 + 15 = -105, +150 + 25 = +175.
+// Odds Surge, as CNO prices it: the surge adds that much profit per $100 staked, on top of what the
+// odds already pay (checked against CNO's own Odds Boost results): +150 + 25 = +175,
+// -110 + 20 = +111 (90.9 + 20 = 110.9), -6500 + 50 = -194 (1.5 + 50 = 51.5 per $100).
 function cnoAddToAmericanOdds(odds, add) {
   const a = parseInt(String(odds).replace('+', ''), 10);
-  if (isNaN(a) || !isFinite(add) || add === 0) return null;
-  const x = a >= 100 ? a - 100 : a + 100;   // continuous scale: -110 -> -10, +110 -> +10
-  const y = x + add;
-  const result = y >= 0 ? Math.round(y + 100) : Math.round(y - 100);
+  if (isNaN(a) || Math.abs(a) < 100 || !isFinite(add) || add === 0) return null;
+  const profit = (a > 0 ? a : 10000 / -a) + add; // profit per $100
+  if (!(profit > 0)) return null;
+  const result = profit >= 100 ? Math.round(profit) : -Math.round(10000 / profit);
   return result > 0 ? `+${result}` : String(result);
+}
+// Odds Boost page, Full Wager Boost: the whole return (stake and winnings) times 1 + boost
+// (checked against CNO's EV%): +3000 with 25% -> 31 x 1.25 = 38.75 -> +3775
+function cnoFullWagerBoostOdds(odds, pct) {
+  const d = typeof americanToDecimal === 'function' ? americanToDecimal(String(odds).replace('+', '')) : null;
+  if (!d || !(pct > 0)) return null;
+  const nd = d * (1 + pct / 100);
+  const a = nd >= 2 ? Math.round((nd - 1) * 100) : -Math.round(100 / (nd - 1));
+  return a > 0 ? `+${a}` : String(a);
+}
+// The Full Wager Boost % on the Odds Boost page (null when another boost type is picked)
+function cnoCurrentFullBoost() {
+  if (!window.location.pathname.toLowerCase().includes('odds-boost.aspx')) return null;
+  const type = document.querySelector('input[name$="RadioButtonListOddsBoostType"]:checked');
+  if (!type || type.value !== 'full') return null;
+  const input = document.querySelector('#spanBoostPercentage input[type="text"]');
+  const v = input ? parseFloat(input.value.replace(/[^0-9.]/g, '')) : NaN;
+  return v > 0 ? v : null;
 }
 
 // ====================================================
-// ODDS BOOST: DEFAULT BOOST AMOUNT ("Set as default | Clear" next to Boost Amount)
-// Saves the current boost type + amount. On page load (and after Clear Filters) an empty boost
-// box gets the default; a value already there (Swap Page, saved filter) is left alone.
+// ODDS BOOST: DEFAULT BOOST AMOUNTS ("Set default | Clear" next to Boost Amount)
+// One default amount per boost type (Profit Boost, Full Wager Boost, Odds Surge). The page opens
+// on Profit Boost with its default; picking another type fills in that type's default.
+// On page load (and after Clear Filters) an empty boost box gets the default; a value already
+// there (Swap Page, saved filter) is left alone.
+// Stored as { byType: { profit: '30', full: '25', surge: '+200' } } (older saves held one
+// { type, pct, odds } and are read as that type's default).
 // ====================================================
 
 const CNO_BOOST_DEFAULT_KEY = 'cno_default_boost';
@@ -5567,11 +5626,46 @@ let cnoBoostDefaultAppliedOnLoad = false;
 if (window.location.pathname.toLowerCase().includes('odds-boost.aspx')) {
   try {
     chrome.storage.local.get([CNO_BOOST_DEFAULT_KEY], (d) => {
-      cnoBoostDefault = (d && d[CNO_BOOST_DEFAULT_KEY]) || null;
+      cnoBoostDefault = cnoNormBoostDefaults(d && d[CNO_BOOST_DEFAULT_KEY]);
       cnoBoostDefaultLoaded = true;
       updateBoostDefaultLinks();
     });
   } catch (e) { cnoBoostDefaultLoaded = true; }
+}
+
+function cnoNormBoostDefaults(d) {
+  const by = {};
+  if (d && d.byType && typeof d.byType === 'object') {
+    ['profit', 'full', 'surge'].forEach(k => { const v = String(d.byType[k] || '').trim(); if (v) by[k] = v; });
+  } else if (d && d.type) { // the old single default
+    const v = String((d.type === 'surge' ? d.odds : d.pct) || '').trim();
+    if (v) by[d.type] = v;
+  }
+  return Object.keys(by).length ? { byType: by } : null;
+}
+function cnoBoostDefaultFor(type) {
+  return (cnoBoostDefault && cnoBoostDefault.byType && cnoBoostDefault.byType[type]) || '';
+}
+function cnoBoostTypeName(type) {
+  return type === 'full' ? 'Full Wager Boost' : type === 'surge' ? 'Odds Surge' : 'Profit Boost';
+}
+function cnoBoostAmountText(type, v) {
+  return type === 'surge' ? v : `${String(v).replace(/%$/, '')}%`;
+}
+// Save (value) or clear (empty) one type's default
+function cnoSaveBoostDefault(type, value, done) {
+  const by = Object.assign({}, (cnoBoostDefault && cnoBoostDefault.byType) || {});
+  if (value) by[type] = value; else delete by[type];
+  cnoBoostDefault = Object.keys(by).length ? { byType: by } : null;
+  const fin = () => { updateBoostDefaultLinks(); if (done) done(); };
+  try {
+    if (cnoBoostDefault) chrome.storage.local.set({ [CNO_BOOST_DEFAULT_KEY]: cnoBoostDefault }, fin);
+    else chrome.storage.local.remove(CNO_BOOST_DEFAULT_KEY, fin);
+  } catch (e) { fin(); }
+}
+function cnoCheckedBoostType() {
+  const el = document.querySelector('input[name$="RadioButtonListOddsBoostType"]:checked');
+  return el ? el.value : 'profit';
 }
 
 function getBoostInputs() {
@@ -5601,33 +5695,20 @@ function createBoostDefaultLinks() {
     return a;
   };
 
-  const setLink = mk('Set default', 'Use the current boost type and amount whenever this page opens', () => {
-    const typeEl = document.querySelector('input[name$="RadioButtonListOddsBoostType"]:checked');
+  const setLink = mk('Set default', 'Use this amount whenever this boost type is picked', () => {
+    const type = cnoCheckedBoostType();
     const { pct, odds } = getBoostInputs();
-    const value = {
-      type: typeEl ? typeEl.value : 'profit',
-      pct: pct ? pct.value.trim() : '',
-      odds: odds ? odds.value.trim() : ''
-    };
-    if (!value.pct && !value.odds) {
-      showSavedFilterToast('Enter a boost amount first.');
-      return;
-    }
-    cnoBoostDefault = value;
-    chrome.storage.local.set({ [CNO_BOOST_DEFAULT_KEY]: value }, () => {
-      showSavedFilterToast(`Default boost saved: ${value.type === 'surge' ? value.odds : value.pct + '%'}`.replace('%%', '%'));
-      updateBoostDefaultLinks();
-    });
+    const v = ((type === 'surge' ? odds : pct) || {}).value;
+    const value = String(v || '').trim();
+    if (!value) { showSavedFilterToast('Enter a boost amount first.'); return; }
+    cnoSaveBoostDefault(type, value, () => showSavedFilterToast(`Default ${cnoBoostTypeName(type)}: ${cnoBoostAmountText(type, value)}`));
   });
   const sep = document.createElement('span');
   sep.textContent = ' | ';
   sep.style.cssText = 'color: #cbd5e1 !important;';
-  const clearLink = mk('Clear', 'Stop filling in a default boost', () => {
-    cnoBoostDefault = null;
-    chrome.storage.local.remove(CNO_BOOST_DEFAULT_KEY, () => {
-      showSavedFilterToast('Default boost cleared.');
-      updateBoostDefaultLinks();
-    });
+  const clearLink = mk('Clear', "Stop filling in this boost type's default", () => {
+    const type = cnoCheckedBoostType();
+    cnoSaveBoostDefault(type, '', () => showSavedFilterToast(`${cnoBoostTypeName(type)} default cleared.`));
   });
   clearLink.className = 'cno-boost-default-clear';
 
@@ -5640,28 +5721,47 @@ function createBoostDefaultLinks() {
 function updateBoostDefaultLinks() {
   const clearLink = document.querySelector('#cno-boost-default-links .cno-boost-default-clear');
   if (!clearLink) return;
-  const has = !!cnoBoostDefault;
-  clearLink.style.opacity = has ? '1' : '0.45';
-  clearLink.style.pointerEvents = has ? 'auto' : 'none';
+  const type = cnoCheckedBoostType();
+  const v = cnoBoostDefaultFor(type);
+  clearLink.style.opacity = v ? '1' : '0.45';
+  clearLink.style.pointerEvents = v ? 'auto' : 'none';
   const label = clearLink.closest('label');
-  if (label) label.title = has ? `Default boost: ${cnoBoostDefault.type === 'surge' ? cnoBoostDefault.odds : cnoBoostDefault.pct}` : '';
+  if (label) label.title = v ? `Default ${cnoBoostTypeName(type)}: ${cnoBoostAmountText(type, v)}` : `No default for ${cnoBoostTypeName(type)}`;
 }
 
 // Fill an empty boost box with the default. force: after Clear Filters (boxes were just emptied)
+// The page opens on Profit Boost; after Clear Filters too.
 function applyBoostDefault(force = false) {
-  if (!cnoBoostDefault) return;
   const { pct, odds } = getBoostInputs();
   if (!pct && !odds) return;
   if (!force && ((pct && pct.value.trim()) || (odds && odds.value.trim()))) return; // something's already there
 
-  const radio = document.querySelector(`input[name$="RadioButtonListOddsBoostType"][value="${cnoBoostDefault.type}"]`);
+  const radio = document.querySelector('input[name$="RadioButtonListOddsBoostType"][value="profit"]');
   if (radio && !radio.checked) {
     radio.checked = true;
     radio.dispatchEvent(new Event('change', { bubbles: true }));
   }
-  if (pct && cnoBoostDefault.pct !== undefined) pct.value = cnoBoostDefault.pct;
-  if (odds && cnoBoostDefault.odds !== undefined) odds.value = cnoBoostDefault.odds;
+  const v = cnoBoostDefaultFor('profit');
+  if (pct && v) pct.value = v;
   syncBoostUIState(getFilterAccordionContainer() || document);
+  updateBoostDefaultLinks();
+}
+
+// Picking a boost type (by hand) fills in that type's default, if it has one
+function cnoFillBoostTypeDefault(type) {
+  const v = cnoBoostDefaultFor(type);
+  const { pct, odds } = getBoostInputs();
+  const box = type === 'surge' ? odds : pct;
+  if (v && box) box.value = v;
+  syncBoostUIState(getFilterAccordionContainer() || document);
+  updateBoostDefaultLinks();
+}
+if (window.location.pathname.toLowerCase().includes('odds-boost.aspx')) {
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (!e.isTrusted || !t || !t.name || !/RadioButtonListOddsBoostType$/.test(t.name) || !t.checked) return;
+    cnoFillBoostTypeDefault(t.value);
+  }, true);
 }
 
 // Once per page load, after the filter panel is ready (and after any saved-filter apply)
@@ -5976,17 +6076,120 @@ if (window.location.pathname.toLowerCase().includes('odds-boost.aspx')) {
     pick('profit'); // right away, in case the saved default takes a moment to read
     try {
       chrome.storage.local.get([CNO_BOOST_DEFAULT_KEY], (d) => {
-        const def = d && d[CNO_BOOST_DEFAULT_KEY];
+        const def = cnoNormBoostDefaults(d && d[CNO_BOOST_DEFAULT_KEY]);
         if (!def) return;
         cnoBoostDefault = def;
-        pick(def.type);
-        applyBoostDefault(false); // fills the saved amount if the box is empty
+        applyBoostDefault(false); // fills Profit Boost's saved amount if the box is empty
       });
     } catch (e) { /* ignore */ }
   };
   const obs = new MutationObserver(() => { ensureBoostType(); if (boostTypeReady) obs.disconnect(); });
   obs.observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('DOMContentLoaded', ensureBoostType);
+
+  // If CNO's first load still came back asking for a boost (it fetched before the default was in,
+  // or the browser restored an empty form): put the default in when nothing is selected and load
+  // again. Once per page load, so a boost type with no saved amount can't loop.
+  let boostRetried = false;
+  const retryWithDefault = () => {
+    if (boostRetried) return;
+    const label = document.querySelector('[id$="LabelGridViewError"]');
+    const msg = label ? label.textContent : '';
+    if (!/boost/i.test(msg)) return;
+    const radios = Array.from(document.querySelectorAll('input[name$="RadioButtonListOddsBoostType"]'));
+    if (!radios.length) return;
+    let changed = false;
+    let checked = radios.find(r => r.checked);
+    if (!checked) {
+      checked = radios.find(r => r.value === 'profit') || radios[0];
+      checked.checked = true;
+      checked.dispatchEvent(new Event('change', { bubbles: true }));
+      changed = true;
+    }
+    const type = checked.value;
+    const { pct, odds } = getBoostInputs();
+    const box = type === 'surge' ? odds : pct;
+    const v = cnoBoostDefaultFor(type);
+    if (box && !box.value.trim() && v) { box.value = v; changed = true; }
+    if (!changed) return;
+    boostRetried = true;
+    // Never more than once in 30s, even if the page reloads
+    try {
+      const last = +sessionStorage.getItem('cno_boost_retry') || 0;
+      if (Date.now() - last < 30000) return;
+      sessionStorage.setItem('cno_boost_retry', String(Date.now()));
+    } catch (e) { /* ignore */ }
+    syncBoostUIState(getFilterAccordionContainer() || document);
+    updateBoostDefaultLinks();
+    triggerFilterUpdate(getFilterAccordionContainer() || document);
+  };
+  const watchErr = () => {
+    const up = document.querySelector('[id$="UpdatePanelGridView"]');
+    if (!up) return;
+    new MutationObserver(() => { if (cnoBoostDefaultLoaded) retryWithDefault(); else setTimeout(retryWithDefault, 400); })
+      .observe(up, { childList: true, subtree: true, characterData: true });
+    retryWithDefault();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchErr); else watchErr();
+}
+
+// ====================================================
+// RISK FREE BET: DEFAULTS WHEN NOTHING IS FILLED IN
+// CNO's page opens with an empty Reward and no Free Credit Conversion Rate picked, so its first
+// load only says "Reward textbox cannot be empty". When they're empty: Reward 100%, conversion
+// Free Bet. Anything already there (a saved filter, Swap Page) is left alone. If CNO's first load
+// still came back asking for them, fill them and load again (once).
+// ====================================================
+
+if (window.location.pathname.toLowerCase().includes('risk-free-bet.aspx')) {
+  const fillRiskFreeDefaults = () => {
+    let changed = false;
+    const reward = document.querySelector('[id$="FilterReward_TextBoxReward"]');
+    if (reward && !reward.value.trim()) { reward.value = '100%'; changed = true; }
+    const radios = Array.from(document.querySelectorAll('input[name$="RadioButtonListFreeCreditConversionRate"]'));
+    if (radios.length && !radios.some(r => r.checked)) {
+      const r = radios.find(x => x.value === 'freebet') || radios[0];
+      r.checked = true;
+      r.dispatchEvent(new Event('change', { bubbles: true }));
+      changed = true;
+    }
+    return changed;
+  };
+  let rfReady = false;
+  const ensureRf = () => {
+    if (rfReady) return;
+    const reward = document.querySelector('[id$="FilterReward_TextBoxReward"]');
+    const radios = document.querySelectorAll('input[name$="RadioButtonListFreeCreditConversionRate"]');
+    if (!reward || radios.length < 2) return;
+    rfReady = true;
+    fillRiskFreeDefaults();
+  };
+  const rfObs = new MutationObserver(() => { ensureRf(); if (rfReady) rfObs.disconnect(); });
+  rfObs.observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', ensureRf);
+
+  let rfRetried = false;
+  const rfRetry = () => {
+    if (rfRetried) return;
+    const label = document.querySelector('[id$="LabelGridViewError"]');
+    const msg = label ? label.textContent : '';
+    if (!/reward|conversion rate/i.test(msg)) return;
+    if (!fillRiskFreeDefaults()) return;
+    rfRetried = true;
+    try {
+      const last = +sessionStorage.getItem('cno_rf_retry') || 0;
+      if (Date.now() - last < 30000) return;
+      sessionStorage.setItem('cno_rf_retry', String(Date.now()));
+    } catch (e) { /* ignore */ }
+    triggerFilterUpdate(getFilterAccordionContainer() || document);
+  };
+  const rfWatch = () => {
+    const up = document.querySelector('[id$="UpdatePanelGridView"]');
+    if (!up) return;
+    new MutationObserver(rfRetry).observe(up, { childList: true, subtree: true, characterData: true });
+    rfRetry();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', rfWatch); else rfWatch();
 }
 
 // ====================================================
@@ -6016,7 +6219,9 @@ if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
         chrome.storage.local.get([CNO_SHARP_CONFIG_KEY], (now) => {
           if (now && now[CNO_SHARP_CONFIG_KEY]) return; // set up meanwhile
           cnoSharpConfig = defaults;
-          chrome.storage.local.set({ [CNO_SHARP_CONFIG_KEY]: defaults });
+          // Remember what the defaults looked like, so the "these are the default sharp books" note
+          // shows only while the sets are still exactly those (an edit or a restore ends it)
+          chrome.storage.local.set({ [CNO_SHARP_CONFIG_KEY]: defaults, cno_sharps_auto_defaults: cnoSharpConfigSig(defaults) });
         });
       });
     }
@@ -6024,6 +6229,62 @@ if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes[CNO_SHARP_CONFIG_KEY]) cnoSharpConfig = changes[CNO_SHARP_CONFIG_KEY].newValue || null;
   });
+}
+
+// A short fingerprint of the sharp sets (to tell whether they're still the untouched defaults)
+function cnoSharpConfigSig(cfg) {
+  const s = JSON.stringify(cfg || null);
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return `${s.length}:${h}`;
+}
+// The first time sharp numbers show while you're still on the default sets: say so, once.
+// cb(text) gets the message; seen is remembered (not backed up)
+function cnoDefaultSharpsCheck(set, methodKey, cb) {
+  try {
+    chrome.storage.local.get(['cno_sharps_auto_defaults', 'lh_tip_default_sharps'], (d) => {
+      if (!d || d.lh_tip_default_sharps || !d.cno_sharps_auto_defaults) return;
+      if (d.cno_sharps_auto_defaults !== cnoSharpConfigSig(cnoSharpConfig)) return;
+      const names = (set && set.books || []).map(b => `${typeof getGameBookFullNameSafe === 'function' ? getGameBookFullNameSafe(b.code) : b.code}${set.mode === 'weighted' && b.weight ? ` ${b.weight}%` : ''}`).join(', ');
+      const where = set && set.key && set.key !== 'All' ? `For ${set.key}` : 'Here';
+      const method = (CNO_DEVIG_METHOD_NAMES[methodKey || ''] || '').toLowerCase();
+      cb(`${where} the extension uses the default sharp books${names ? `: ${names}` : ''}${set && set.mode ? `, ${set.mode === 'weighted' ? 'weighted' : 'averaged'}` : ''}${method ? `, devigged ${method}` : ''}. You can change them any time.`);
+    });
+  } catch (e) { /* ignore */ }
+}
+function cnoDefaultSharpsSeen() {
+  try { chrome.storage.local.set({ lh_tip_default_sharps: true }); } catch (e) { /* ignore */ }
+}
+// The note itself: text, then "Set up my sharps" and "Keep defaults"
+function cnoDefaultSharpsBox(text, phone) {
+  const box = document.createElement('div');
+  box.className = 'cno-defsharps';
+  const t = document.createElement('div');
+  t.className = 'cno-defsharps-title';
+  t.textContent = 'These are the default sharp books';
+  const p = document.createElement('div');
+  p.className = 'cno-defsharps-text';
+  p.textContent = text;
+  const row = document.createElement('div');
+  row.className = 'cno-defsharps-row';
+  const setup = document.createElement('button');
+  setup.type = 'button';
+  setup.className = 'cno-defsharps-go';
+  setup.textContent = 'Set up my sharps';
+  setup.addEventListener('click', (e) => {
+    e.stopPropagation();
+    cnoDefaultSharpsSeen();
+    try { chrome.runtime.sendMessage({ type: 'cno-open-sharps', sameTab: !!phone }); } catch (err) { /* ignore */ }
+    box.remove();
+  });
+  const keep = document.createElement('button');
+  keep.type = 'button';
+  keep.className = 'cno-defsharps-keep';
+  keep.textContent = 'Keep defaults';
+  keep.addEventListener('click', (e) => { e.stopPropagation(); cnoDefaultSharpsSeen(); box.remove(); });
+  row.appendChild(setup); row.appendChild(keep);
+  box.appendChild(t); box.appendChild(p); box.appendChild(row);
+  return box;
 }
 
 // Everything Sharp FV needs from a results row (null = no Sharp FV for this row)
@@ -6100,7 +6361,7 @@ const CNO_SHARP_ICON_TARGET = '<svg viewBox="0 0 24 24" width="12" height="12" f
 function cnoSyncSharpLink(td, btn, pop) {
   const fvLink = pop.querySelector('a.cno-fv-link:not(.cno-sharp-link)');
   if (fvLink && !fvLink.dataset.lhIcon) {
-    fvLink.innerHTML = `${CNO_SHARP_ICON_FV}<span>FV Devig</span><span aria-hidden="true">↗</span>`;
+    fvLink.innerHTML = `${CNO_SHARP_ICON_FV}<span>Devigger</span><span aria-hidden="true">↗</span>`;
     fvLink.dataset.lhIcon = '1';
   }
   const want = !!cnoSharpRowInfo(btn);
@@ -6125,10 +6386,35 @@ function cnoSyncSharpLink(td, btn, pop) {
 
 // ---------- game page ----------
 
+// At most n at a time: a 10-leg slip with sharps would otherwise send ~20 page requests to CNO and
+// dozens of Devigger calls all at once (and again on every refresh)
+function cnoLimiter(n) {
+  let active = 0;
+  const queue = [];
+  const next = () => {
+    if (active >= n || !queue.length) return;
+    active++;
+    const { fn, ok, fail } = queue.shift();
+    Promise.resolve().then(fn).then(ok, fail).finally(() => { active--; next(); });
+  };
+  return (fn) => new Promise((ok, fail) => { queue.push({ fn, ok, fail }); next(); });
+}
+const cnoGameLimit = cnoLimiter(3);
+const cnoDevigLimit = cnoLimiter(6);
+const cnoGameInFlight = new Map(); // url -> promise: the same game page asked for twice at once is read once
+
 // The game page's odds table isn't in the page itself; CNO loads it right after with a second
 // request (its "delayed load" timer). Do the same, without opening the page.
-async function cnoFetchGameTable(gameUrl) {
+function cnoFetchGameTable(gameUrl) {
   const url = new URL(gameUrl, window.location.origin).href;
+  const key = url.replace(/([?&])side_id=[^&]*&?/, '$1').replace(/[?&]$/, '');
+  if (cnoGameInFlight.has(key)) return cnoGameInFlight.get(key);
+  const p = cnoGameLimit(() => cnoFetchGameTableNow(url));
+  cnoGameInFlight.set(key, p);
+  p.finally(() => { if (cnoGameInFlight.get(key) === p) cnoGameInFlight.delete(key); }).catch(() => {});
+  return p;
+}
+async function cnoFetchGameTableNow(url) {
   const html = await fetch(url, { credentials: 'include', cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('game page ' + r.status); return r.text(); });
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const form = doc.getElementById('form1') || doc.querySelector('form');
@@ -6203,7 +6489,10 @@ function cnoBookCodeForName(name) {
 
 // ---------- devigger API ----------
 
-async function cnoDevigApi(legOdds, finalOdds, method, extra) {
+function cnoDevigApi(legOdds, finalOdds, method, extra) {
+  return cnoDevigLimit(() => cnoDevigApiNow(legOdds, finalOdds, method, extra));
+}
+async function cnoDevigApiNow(legOdds, finalOdds, method, extra) {
   const p = new URLSearchParams({ api: 'open', LegOdds: legOdds, FinalOdds: String(finalOdds).replace('+', ''), Correlation_Bool: '0', Boost_Bool: '0' });
   p.set('DevigMethod', String(CNO_DEVIG_METHOD_CODES[method] !== undefined ? CNO_DEVIG_METHOD_CODES[method] : 4));
   ['Multiplicative', 'Additive', 'Power', 'Shin'].forEach(m => p.set(`WorstCase_${m}`, '1'));
@@ -6242,7 +6531,8 @@ async function cnoComputeSharp(info) {
   ['Boost_Bool', 'Boost_Text', 'Boost_Type'].forEach(k => { if (fv.searchParams.get(k) !== null) pageBoost[k] = fv.searchParams.get(k); });
   const comment = (fv.searchParams.get('LegOdds') || '').split('//').slice(1).join('//').trim();
 
-  const [table, betCode] = await Promise.all([cnoFetchGameTable(info.gameUrl), cnoBookCodeForName(info.bookName)]);
+  // info.table: a game table already read (the phone bet sheet shares one read with its odds view)
+  const [table, betCode] = await Promise.all([info.table ? Promise.resolve(info.table) : cnoFetchGameTable(info.gameUrl), cnoBookCodeForName(info.bookName)]);
   const readAt = new Date();
   const codes = Array.from((table.rows[0] || { cells: [] }).cells).map(c => c.textContent.replace(/\s+/g, '').toUpperCase());
   const rows = Array.from(table.rows).slice(1).filter(r => r.id && r.cells.length > 2);
@@ -6288,7 +6578,8 @@ async function cnoComputeSharp(info) {
   const baseOdds = fresh ? fresh.odds : info.tableOdds;
   if (!baseOdds) throw new Error("couldn't read this bet's odds");
   const surge = cnoCurrentSurge();
-  const finalOdds = (surge !== null && cnoAddToAmericanOdds(baseOdds, surge)) || baseOdds;
+  const fwb = cnoCurrentFullBoost();
+  const finalOdds = (surge !== null && cnoAddToAmericanOdds(baseOdds, surge)) || (fwb && cnoFullWagerBoostOdds(baseOdds, fwb)) || baseOdds;
 
   // Each sharp book: its prices for every side, and whether it can be used
   const books = info.set.books.map(b => {
@@ -6338,6 +6629,13 @@ async function cnoComputeSharp(info) {
 }
 
 // EV%, Kelly and the devigger link, with the page's boost or one typed into the popup
+// "AVGB(-123/113,-121/111)": the usable sharp books' prices for the line, one book each (one book: just its prices)
+function cnoSharpAvgbLeg(r) {
+  const books = (r.books || []).filter(b => b.usable).map(b => b.cells.map(c => c.odds).join('/'));
+  if (!books.length) return r.leg;
+  return books.length === 1 ? books[0] : `AVGB(${books.join(',')})`;
+}
+
 async function cnoSharpFinals(r, extraBoostPct) {
   const boost = Object.assign({}, r.pageBoost);
   if (extraBoostPct > 0) Object.assign(boost, { Boost_Bool: '1', Boost_Text: String(extraBoostPct), Boost_Type: '0' });
@@ -6361,7 +6659,8 @@ async function cnoSharpFinals(r, extraBoostPct) {
   const desc = [r.comment, sharpDesc ? `Sharps: ${sharpDesc}` : '', juiceDesc].filter(Boolean).join(' | ').replace(/%/g, '_PCT_');
   // Weighted: just the pooled fair odds (one number, already no-vig). The two-sided
   // "+135.38/-135.38" form made the Devigger report 0% juice. Average sets keep their AVG(...) line.
-  const legForLink = r.mode === 'weighted' ? String(r.leg).split('/')[0] : r.leg;
+  // Average sets: each sharp book's own odds, e.g. AVGB(-123/113,-121/111) (same result as AVG)
+  const legForLink = r.mode === 'weighted' ? String(r.leg).split('/')[0] : cnoSharpAvgbLeg(r);
   link.searchParams.set('LegOdds', desc ? `${legForLink}     // ${desc}` : legForLink);
   link.searchParams.set('FinalOdds', String(r.finalOdds).replace('+', ''));
   ['Boost_Bool', 'Boost_Text', 'Boost_Type'].forEach(k => link.searchParams.delete(k));
@@ -6674,6 +6973,8 @@ function cnoKellyLabel(mult) {
 function cnoRenderSharpResult(body, r, defaults) {
   body.textContent = '';
   const setName = r.info.set.key === 'All' ? 'sharp books' : `${r.info.set.key} sharp books`;
+  // First time, still on the default sets: say whose sharps these are
+  cnoDefaultSharpsCheck(r.info.set, r.info.devigMethod, (text) => { if (body.isConnected && !body.querySelector('.cno-defsharps')) body.prepend(cnoDefaultSharpsBox(text, false)); });
 
   if (!r.usable) {
     body.appendChild(cnoSharpEl('div', 'cno-sharp-error',
@@ -6699,7 +7000,7 @@ function cnoRenderSharpResult(body, r, defaults) {
     }
     const kLabel = cnoKellyLabel(mult);
     const kTile = tile(kLabel, kellyPct > 0 ? `${kellyPct.toFixed(2)}u` : '—', '',
-      kellyPct > 0 && !(bankroll > 0) ? 'Set a bankroll in CNO Settings' : (kellyPct > 0 ? ' ' : 'No bet'));
+      kellyPct > 0 && !(bankroll > 0) ? 'Set your Kelly bankroll on CNO\u2019s Settings page' : (kellyPct > 0 ? ' ' : 'No bet'));
     // Free bet conversion: what a free bet on this line is worth (as a % of the free bet)
     tile('FBC', isFinite(r.fb) ? `${(r.fb * 100).toFixed(1)}%` : '—', '', '');
     tile('Fair odds', cnoProbabilityToAmerican(r.fair) || '—', '', isFinite(r.fair) ? `${(r.fair * 100).toFixed(1)}% to hit` : '');
@@ -6780,7 +7081,7 @@ function cnoRenderSharpResult(body, r, defaults) {
   foot.appendChild(cnoSharpEl('span', '', `${CNO_DEVIG_METHOD_NAMES[r.method] || r.method} · prices from ${r.readAt.toLocaleTimeString()}`));
   const links = cnoSharpEl('span', 'cno-sharp-foot-links');
   if (r.usable && isFinite(r.ev)) {
-    const copy = cnoSetIconLabel(cnoSharpEl('a', 'cno-sharp-open cno-sharp-copy'), 'discord', 'Copy for Discord');
+    const copy = cnoSetIconLabel(cnoSharpEl('a', 'cno-sharp-open cno-sharp-copy'), 'discord', cnoDiscordCopyLabel());
     copy.href = '#';
     copy.title = 'Copy this result as a Discord post';
     copy.addEventListener('click', (e) => {
@@ -6788,12 +7089,13 @@ function cnoRenderSharpResult(body, r, defaults) {
       e.stopPropagation();
       const done = (ok) => {
         cnoSetIconLabel(copy, 'discord', ok ? 'Copied ✓' : 'Copy failed');
-        setTimeout(() => { if (copy.isConnected) cnoSetIconLabel(copy, 'discord', 'Copy for Discord'); }, 1600);
+        setTimeout(() => { if (copy.isConnected) cnoSetIconLabel(copy, 'discord', cnoDiscordCopyLabel()); }, 1600);
       };
       try {
-        navigator.clipboard.writeText(cnoSharpShareText(r)).then(() => done(true), () => done(false));
+        navigator.clipboard.writeText(cnoSharpShareText(r)).then(() => { done(true); cnoOpenDiscordChannel(); }, () => done(false));
       } catch (err) { done(false); }
     });
+    cnoDiscordCopyHold(copy);
     links.appendChild(copy);
   }
   if (r.deviggerUrl) {
@@ -6838,19 +7140,17 @@ function cnoShareBetTitle(betName, market) {
 
 // The heading, the event line, a blank line and the boost line (when there's a boost)
 function cnoShareHeaderLines(o) {
+  // "## BetRivers 30% boost: [NBA 2-leg parlay +249](<link>)": the book and any promo stay in the
+  // heading, outside the link; only the bet is the link. o.promoLabel: "Free Bet", "Risk-Free",
+  // "Bet & Get"...; o.tagDetail: its details on their own bold line ("70% conversion", "$100 @ 70%")
   const book = String(o.book || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const promo = o.boosted ? `${o.boostPct}% boost` : (o.promoLabel || '');
+  const prefix = [book, promo].filter(Boolean).join(' ').replace(/[[\]]/g, '');
   const title = `${cnoShareBetTitle(o.betName, o.market)} ${o.odds}`.trim().replace(/[[\]]/g, '');
-  const linked = o.url ? `**[${title}](<${o.url}>)**` : `**${title}**`;
-  const tag = o.boosted ? `boosted to ${o.boosted}` : '';
-  const lines = [`## ${book ? book + ': ' : ''}${linked}${tag ? `  *(${tag})*` : ''}`];
+  const lines = [`## ${prefix ? prefix + ': ' : ''}${o.url ? `[${title}](<${o.url}>)` : title}`];
+  if (o.tagDetail) lines.push(`**${o.tagDetail}**`);
   const sub = [o.event, cnoShareWhen(o.dateText)].filter(Boolean).join(' | ');
-  // Promo bets: the promo on its own bold line. The event line is small.
-  if (o.tag && !o.boosted) lines.push(`**${o.tag}**`);
   if (sub) lines.push(`-# ${sub}`);
-  if (o.boosted) {
-    lines.push('');
-    lines.push(`${o.boostPct}% profit boost. ${o.odds} boosted to ${o.boosted}.`);
-  }
   return lines;
 }
 
@@ -6894,7 +7194,7 @@ function cnoSharpShareText(r) {
     book: info.bookName, betName: info.betName, market: info.market, odds, boosted, boostPct: r.boostPct,
     url: info.betUrl, event: info.event, dateText: info.dateText
   });
-  lines.push('', `Odds: ${boosted || odds}; **EV: ${pct1(r.ev)}**`, '');
+  lines.push('', `Odds: ${boosted ? `${odds} boosted to ${boosted}` : odds}; **EV: ${pct1(r.ev)}**`, '');
 
   // The sharp books
   const weighted = r.mode === 'weighted';
@@ -6950,7 +7250,7 @@ function cnoSyncCalcShare(table, data) {
   let wrap = table.parentNode ? table.parentNode.querySelector(':scope > .cno-calc-share') : null;
   if (!wrap) {
     wrap = cnoSharpEl('div', 'cno-calc-share');
-    const a = cnoSetIconLabel(cnoSharpEl('a', 'cno-sharp-open cno-calc-share-btn'), 'discord', 'Copy for Discord');
+    const a = cnoSetIconLabel(cnoSharpEl('a', 'cno-sharp-open cno-calc-share-btn'), 'discord', cnoDiscordCopyLabel());
     a.href = '#';
     a.title = "Copy this bet as a Discord post (CNO's fair odds)";
     a.addEventListener('click', (e) => {
@@ -6958,13 +7258,14 @@ function cnoSyncCalcShare(table, data) {
       e.stopPropagation();
       const done = (ok) => {
         cnoSetIconLabel(a, 'discord', ok ? 'Copied ✓' : 'Copy failed');
-        setTimeout(() => { if (a.isConnected) cnoSetIconLabel(a, 'discord', 'Copy for Discord'); }, 1600);
+        setTimeout(() => { if (a.isConnected) cnoSetIconLabel(a, 'discord', cnoDiscordCopyLabel()); }, 1600);
       };
       const betLink = wrap.parentNode && wrap.parentNode.querySelector('a.cno-calc-book-link');
       const text = cnoCalcShareText(Object.assign({}, wrap._data, { betUrl: betLink ? betLink.href : '' }));
       if (!text) { done(false); return; }
-      try { navigator.clipboard.writeText(text).then(() => done(true), () => done(false)); } catch (err) { done(false); }
+      try { navigator.clipboard.writeText(text).then(() => { done(true); cnoOpenDiscordChannel(); }, () => done(false)); } catch (err) { done(false); }
     });
+    cnoDiscordCopyHold(a);
     wrap.appendChild(a);
     const slip = table.parentNode.querySelector(':scope > .cno-calc-slip');
     table.parentNode.insertBefore(wrap, (slip || table).nextSibling);
@@ -6982,10 +7283,10 @@ function cnoCalcPromoInfo(d) {
   const ev = String(d.promoEv || '').trim();
   if (!ev) return null;
   const ev1 = (() => { const n = parseFloat(ev); return isFinite(n) ? `${n.toFixed(1)}%` : ev; })();
-  if (/risk/.test(type)) return { tag: `Risk-Free Bet${rm ? `, ${rm[2]} conversion` : ''}`, label: 'Risk-Free Bet', ev: ev1 };
-  if (/bet\s*&\s*get/.test(type)) return { tag: `Bet & Get${rewardText ? `, ${rewardText}` : ''}`, label: 'Bet & Get', ev: ev1 };
-  if (/win\s*&\s*get/.test(type)) return { tag: `Win & Get${rewardText ? `, ${rewardText}` : ''}`, label: 'Win & Get', ev: ev1 };
-  if (/free bet/.test(type)) return { tag: 'Free Bet', label: 'Free Bet', ev: ev1 };
+  if (/risk/.test(type)) return { tag: `Risk-Free Bet${rm ? `, ${rm[2]} conversion` : ''}`, label: 'Risk-Free Bet', short: 'Risk-Free', detail: rm ? `${rm[2]} conversion` : '', ev: ev1 };
+  if (/bet\s*&\s*get/.test(type)) return { tag: `Bet & Get${rewardText ? `, ${rewardText}` : ''}`, label: 'Bet & Get', short: 'Bet & Get', detail: rewardText, ev: ev1 };
+  if (/win\s*&\s*get/.test(type)) return { tag: `Win & Get${rewardText ? `, ${rewardText}` : ''}`, label: 'Win & Get', short: 'Win & Get', detail: rewardText, ev: ev1 };
+  if (/free bet/.test(type)) return { tag: 'Free Bet', label: 'Free Bet', short: 'Free Bet', detail: '', ev: ev1 };
   return null;
 }
 
@@ -7007,11 +7308,11 @@ function cnoCalcShareText(d) {
   const promo = cnoCalcPromoInfo(d);
   if (promo) {
     const lines = cnoShareHeaderLines({
-      book: d.book, betName: d.betName, market: d.market, odds, tag: promo.tag,
+      book: d.book, betName: d.betName, market: d.market, odds, promoLabel: promo.short, tagDetail: promo.detail,
       url: d.betUrl, event: d.event, dateText: d.dateText
     });
     const abbr = cnoDevigMethodAbbrev();
-    lines.push('', `Odds: ${odds}; **${promo.label} EV: ${promo.ev}**`, '');
+    lines.push('', `Odds: ${odds}; **${promo.label === 'Free Bet' ? `Free bet: ${promo.ev} conversion` : `${promo.label} EV: ${promo.ev}`}**`, '');
     lines.push(`**CNO${abbr ? ' ' + abbr : ''}** FV: ${cnoShareSignedOdds(d.fairOdds)} (${pct1(p)})`);
     return lines.concat(cnoShareFooterLines(d.deviggerUrl)).join('\n');
   }
@@ -7020,7 +7321,7 @@ function cnoCalcShareText(d) {
     book: d.book, betName: d.betName, market: d.market, odds, boosted, boostPct,
     url: d.betUrl, event: d.event, dateText: d.dateText
   });
-  lines.push('', `Odds: ${boosted || odds}; **EV: ${pct1(ev)}**`, '');
+  lines.push('', `Odds: ${boosted ? `${odds} boosted to ${boosted}` : odds}; **EV: ${pct1(ev)}**`, '');
   const abbr = cnoDevigMethodAbbrev();
   lines.push(`**CNO${abbr ? ' ' + abbr : ''}** FV: ${cnoShareSignedOdds(d.fairOdds)} (${pct1(p)}); ${cnoShareKelly(kelly, pct1(fb))}`);
   return lines.concat(cnoShareFooterLines(d.deviggerUrl)).join('\n');
@@ -7491,6 +7792,7 @@ function processCalcBookLinks() {
     a.title = `Open this bet at ${name}`;
     a.textContent = name;
     span.appendChild(a);
+    if (typeof lhMobileOn === 'function' && lhMobileOn()) return; // no QR codes on a phone
     span.appendChild(createQrBtn(a, () => name, () => {
       const popupText = (suffix) => { const el = document.querySelector(`[id^="PopupCalc"][id$="${suffix}"]`); return el ? el.textContent.trim() : ''; };
       return { event: popupText('EventName'), market: popupText('_Market'), betName: textAt(nameCol(isHedge)), odds: extractAmericanOdds(textAt(oddsCol(isHedge))) || textAt(oddsCol(isHedge)) };
@@ -7618,7 +7920,7 @@ function processLowHoldShare() {
   if (!table || !table.parentNode) return;
   if (table.nextElementSibling && table.nextElementSibling.classList.contains('cno-calc-share')) return;
   const wrap = cnoSharpEl('div', 'cno-calc-share');
-  const a = cnoSetIconLabel(cnoSharpEl('a', 'cno-sharp-open cno-calc-share-btn'), 'discord', 'Copy for Discord');
+  const a = cnoSetIconLabel(cnoSharpEl('a', 'cno-sharp-open cno-calc-share-btn'), 'discord', cnoDiscordCopyLabel());
   a.href = '#';
   a.title = 'Copy this low hold as a Discord post (per $100 on the first side)';
   a.addEventListener('click', (e) => {
@@ -7626,12 +7928,13 @@ function processLowHoldShare() {
     e.stopPropagation();
     const done = (ok) => {
       cnoSetIconLabel(a, 'discord', ok ? 'Copied ✓' : 'Copy failed');
-      setTimeout(() => { if (a.isConnected) cnoSetIconLabel(a, 'discord', 'Copy for Discord'); }, 1600);
+      setTimeout(() => { if (a.isConnected) cnoSetIconLabel(a, 'discord', cnoDiscordCopyLabel()); }, 1600);
     };
     const text = cnoLowHoldShareText();
     if (!text) { done(false); return; }
-    try { navigator.clipboard.writeText(text).then(() => done(true), () => done(false)); } catch (err) { done(false); }
+    try { navigator.clipboard.writeText(text).then(() => { done(true); cnoOpenDiscordChannel(); }, () => done(false)); } catch (err) { done(false); }
   });
+  cnoDiscordCopyHold(a);
   wrap.appendChild(a);
   table.parentNode.insertBefore(wrap, table.nextSibling);
 }
@@ -7656,7 +7959,22 @@ function cnoLowHoldShareText() {
   };
   const inA = document.getElementById(CNO_LH_ODDS_A_ID), inB = document.getElementById(CNO_LH_ODDS_B_ID);
   if (!inA || !inB) return '';
-  const oddsA = cnoShareSignedOdds(inA.value.trim()), oddsB = cnoShareSignedOdds(inB.value.trim());
+  const linkOf = (spanId) => { const el = byId(spanId); const l = el && el.querySelector('a.cno-calc-book-link'); return l ? l.href : ''; };
+  const side = (pre, odds) => ({
+    book: text(`PopupCalc_${pre}_SportsbookSite`).replace(/\s*\([^)]*\)\s*$/, ''),
+    name: text(`PopupCalc_${pre}_BetName`), odds, url: linkOf(`PopupCalc_${pre}_SportsbookSite`)
+  });
+  return cnoTwoSideShareText({
+    event: text('PopupCalc_EventName'), market: text('PopupCalc_Market'), dateText: text('PopupCalc_Date'),
+    sides: [side('LowHold', inA.value.trim()), side('Hedge', inB.value.trim())]
+  });
+}
+
+// A two-bet post (low hold / arb): d = { event, market, dateText, sides: [{ book, name, odds, url }, x2] }.
+// Stakes are per $100 on the first bet (never the amounts typed in the calc).
+function cnoTwoSideShareText(d) {
+  if (!d || !d.sides || d.sides.length < 2) return '';
+  const oddsA = cnoShareSignedOdds(String(d.sides[0].odds).trim()), oddsB = cnoShareSignedOdds(String(d.sides[1].odds).trim());
   const dA = americanToDecimal(oddsA.replace('+', '')), dB = americanToDecimal(oddsB.replace('+', ''));
   if (!dA || !dB) return '';
 
@@ -7667,22 +7985,54 @@ function cnoLowHoldShareText() {
   const money = (n) => cnoFmtMoney(Math.round(n * 100) / 100).replace(/\.00$/, '');
   const pct2 = (x) => `${(x * 100).toFixed(2)}%`;
 
-  const linkOf = (spanId) => { const el = byId(spanId); const l = el && el.querySelector('a.cno-calc-book-link'); return l ? l.href : ''; };
-  const side = (pre, odds, stake) => {
-    const book = text(`PopupCalc_${pre}_SportsbookSite`).replace(/\s*\([^)]*\)\s*$/, '');
-    const title = `${text(`PopupCalc_${pre}_BetName`)} ${odds}`.trim().replace(/[[\]]/g, '');
-    const url = linkOf(`PopupCalc_${pre}_SportsbookSite`);
-    return `${book ? book + ': ' : ''}${url ? `**[${title}](<${url}>)**` : `**${title}**`} · ${money(stake)}`;
+  const side = (s, odds, stake) => {
+    const book = String(s.book || '').replace(/\s*\([^)]*\)\s*$/, '');
+    const title = `${s.name || ''} ${odds}`.trim().replace(/[[\]]/g, '');
+    return `${book ? book + ': ' : ''}${s.url ? `**[${title}](<${s.url}>)**` : `**${title}**`} · ${money(stake)}`;
   };
 
   const lines = [roi > 0 ? `## Arb: **+${pct2(roi)} ROI**` : `## Low Hold: **${pct2(hold)}**`];
-  const sub = [text('PopupCalc_EventName'), text('PopupCalc_Market'), cnoShareWhen(text('PopupCalc_Date'))].filter(Boolean).join(' | ');
+  const sub = [d.event, d.market, cnoShareWhen(d.dateText)].filter(Boolean).join(' | ');
   if (sub) lines.push(`-# ${sub}`);
-  lines.push('', side('LowHold', oddsA, stakeA), side('Hedge', oddsB, stakeB), '-# Stakes per $100 on the first side', '');
+  lines.push('', side(d.sides[0], oddsA, stakeA), side(d.sides[1], oddsB, stakeB), '-# Stakes per $100 on the first side', '');
   lines.push(`Payout ${money(payout)} · Cost ${money(cost)} · **Profit ${money(profit)} (ROI ${roi > 0 ? '+' : ''}${pct2(roi)})**`);
   const o = cnoSpreadOddsToken(oddsA), h = cnoSpreadOddsToken(oddsB);
   if (o && h) lines.push('', `[Open in Hedge Calculator](<https://www.thespread.com/betting-tools/hedge-calculator/#f=a&m=eq&s=${stakeA}&o=${o}&h=${h}>)`);
   lines.push(...(o && h ? [] : ['']), `-# Generated by [CNO's Little Helper](<${CNO_LH_SITE_URL}>)`);
+  return lines.join('\n');
+}
+
+// A promo with its hedge (Free Bet, Odds Boost): d = { kind: 'free' | 'boost', boostLabel, event, market,
+// dateText, a: { book, name, odds, boosted, url, stake }, b: { book, name, odds, url, stake }, profit, cost, conv }.
+// Stakes are shown per $100 on the promo bet (never the amounts typed in the calc).
+function cnoPromoHedgeShareText(d) {
+  if (!d || !d.a || !d.b || !(d.a.stake > 0) || !(d.b.stake > 0) || !isFinite(d.profit)) return '';
+  const k = 100 / d.a.stake;
+  const money = (n) => cnoFmtMoney(Math.round(n * 100) / 100).replace(/\.00$/, '');
+  const signed = (o) => cnoShareSignedOdds(String(o || '').trim());
+  const line = (s, odds, stake, label) => {
+    const book = String(s.book || '').replace(/\s*\([^)]*\)\s*$/, '');
+    const title = `${s.name || ''} ${odds}`.trim().replace(/[[\]]/g, '');
+    return `${label}${book ? ` at ${book}` : ''}: ${s.url ? `**[${title}](<${s.url}>)**` : `**${title}**`}${stake === null ? '' : ` · ${money(stake)}`}`;
+  };
+  const profit = d.profit * k, cost = d.cost * k;
+  const lines = [];
+  if (d.kind === 'free') lines.push(`## Free Bet: **${d.conv || `${(profit).toFixed(1)}%`} conversion**`);
+  else if (d.kind === 'promo') lines.push(`## ${d.title || 'Promo'}: **${d.conv || money(profit)} conversion**`);
+  else lines.push(`## Odds Boost${d.boostLabel ? ` (${d.boostLabel})` : ''}: **${cost > 0 ? `${profit >= 0 ? '+' : ''}${(profit / cost * 100).toFixed(2)}% ROI` : money(profit)}**`);
+  const sub = [d.event, d.market, cnoShareWhen(d.dateText)].filter(Boolean).join(' | ');
+  if (sub) lines.push(`-# ${sub}`);
+  const aOdds = d.a.boosted ? `${signed(d.a.odds)} boosted to ${signed(d.a.boosted)}` : signed(d.a.odds);
+  // Risk Free / Bet & Get / Win & Get: a dollar reward doesn't scale with the stake, so no stakes,
+  // just the conversion
+  if (d.kind === 'promo') {
+    lines.push('', line(d.a, aOdds, null, 'Promo bet'), line(d.b, signed(d.b.odds), null, 'Hedge'));
+  } else {
+    lines.push('', line(d.a, aOdds, 100, d.kind === 'free' ? 'Free bet' : 'Boost'), line(d.b, signed(d.b.odds), d.b.stake * k, 'Hedge'));
+    lines.push(`-# Stakes per $100 ${d.kind === 'free' ? 'free bet' : 'on the boost'}`, '');
+    lines.push(`**Profit ${money(profit)}**${d.kind === 'free' && d.conv ? ` (${d.conv} conversion)` : ''}`);
+  }
+  lines.push('', `-# Generated by [CNO's Little Helper](<${CNO_LH_SITE_URL}>)`);
   return lines.join('\n');
 }
 
@@ -7732,3 +8082,138 @@ function cnoLowHoldShareText() {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup);
   else setup();
 })();
+
+// ====================================================
+// TWO-BET CALC POPUPS: "QR codes" FOR BOTH BETS
+// Low Hold, Arbitrage, and the Hedge profit strategy show two bets side by side. A QR button above
+// the calculator opens both bets' QR codes next to each other, far enough apart to scan one at a time.
+// ====================================================
+
+function cnoCalcTwoSides() {
+  const spans = Array.from(document.querySelectorAll('span[id^="PopupCalc"][id$="SportsbookSite"]')).filter(s => s.offsetParent !== null);
+  if (spans.length < 2) return null;
+  const table = spans[0].closest('table');
+  if (!table || spans[1].closest('table') !== table) return null;
+  const rowText = (label, col) => {
+    const tr = Array.from(table.rows).find(r => r.cells[0] && r.cells[0].textContent.replace(/\s+/g, ' ').trim().toLowerCase() === label);
+    const td = tr && tr.cells[col];
+    if (!td) return '';
+    const input = td.querySelector('input[type="text"]');
+    return (input ? input.value : (typeof getCleanCellText === 'function' ? getCleanCellText(td) : td.textContent)).replace(/\s+/g, ' ').trim();
+  };
+  const sides = spans.slice(0, 2).map(span => {
+    const td = span.closest('td');
+    const col = td ? td.cellIndex : -1;
+    const link = span.querySelector('a.cno-calc-book-link');
+    return {
+      url: link ? link.href : '',
+      book: (link ? link.textContent : span.textContent).replace(/\s+/g, ' ').trim().replace(/\s*\([^)]*\)\s*$/, ''),
+      bet: col >= 0 ? rowText('bet', col) : '',
+      odds: col >= 0 ? rowText('odds', col) : ''
+    };
+  });
+  return { table, sides };
+}
+
+function processCalcDualQr() {
+  const found = cnoCalcTwoSides();
+  document.querySelectorAll('.cno-calc-dual-qr').forEach(el => { if (!found || el.nextElementSibling !== found.table) el.remove(); });
+  if (!found || !found.sides.every(s => s.url)) return;
+  if (found.table.previousElementSibling && found.table.previousElementSibling.classList.contains('cno-calc-dual-qr')) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'cno-calc-dual-qr';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'cno-calc-dual-qr-btn';
+  btn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2M20 14v2M14 20h6M18 18v2"/></svg><span>QR codes for both bets</span>';
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const now = cnoCalcTwoSides();
+    if (now) cnoOpenDualQr(now.sides);
+  });
+  wrap.appendChild(btn);
+  // Open both bets, each in its own tab
+  const both = document.createElement('button');
+  both.type = 'button';
+  both.className = 'cno-calc-dual-qr-btn cno-calc-open-both';
+  const bothLabel = document.createElement('span');
+  bothLabel.textContent = 'Open both bets';
+  both.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
+  both.appendChild(bothLabel);
+  both.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const now = cnoCalcTwoSides();
+    if (now && now.sides.every(s => s.url)) cnoOpenBothBets(both, now.sides, (t) => { bothLabel.textContent = t; });
+  });
+  wrap.appendChild(both);
+  found.table.parentNode.insertBefore(wrap, found.table);
+}
+
+function cnoOpenDualQr(sides) {
+  closeQrPopup();
+  const overlay = document.createElement('div');
+  overlay.id = 'cno-qr-overlay';
+  overlay.className = 'cno-dual-qr-overlay';
+  const box = document.createElement('div');
+  box.className = 'cno-dual-qr-box';
+  sides.forEach((side, i) => {
+    const col = document.createElement('div');
+    col.className = 'cno-dual-qr-col';
+    const num = document.createElement('div');
+    num.className = 'cno-dual-qr-num';
+    num.textContent = String(i + 1);
+    const book = document.createElement('div');
+    book.className = 'cno-dual-qr-book';
+    book.textContent = side.book || 'Sportsbook';
+    const bet = document.createElement('div');
+    bet.className = 'cno-dual-qr-bet';
+    bet.textContent = side.bet;
+    const odds = document.createElement('div');
+    odds.className = 'cno-dual-qr-odds';
+    odds.textContent = side.odds;
+    const qr = document.createElement('div');
+    qr.className = 'cno-dual-qr-code';
+    qr.innerHTML = buildQrSvg(side.url, 240) || '<div style="padding:40px;color:#b91c1c">Couldn\'t create this QR code</div>';
+    col.appendChild(num);
+    col.appendChild(book);
+    col.appendChild(bet);
+    col.appendChild(odds);
+    col.appendChild(qr);
+    box.appendChild(col);
+    if (i === 0) { const gap = document.createElement('div'); gap.className = 'cno-dual-qr-gap'; box.appendChild(gap); }
+  });
+  const hint = document.createElement('div');
+  hint.className = 'cno-dual-qr-hint';
+  hint.textContent = 'Scan one at a time (cover the other if your camera picks it up). Click or press any key to close.';
+  const outer = document.createElement('div');
+  outer.className = 'cno-dual-qr-outer';
+  outer.appendChild(box);
+  outer.appendChild(hint);
+  overlay.appendChild(outer);
+  document.body.appendChild(overlay);
+  setTimeout(() => {
+    if (!document.getElementById('cno-qr-overlay')) return;
+    document.addEventListener('mousedown', onQrPopupDismiss, true);
+    document.addEventListener('keydown', onQrPopupDismiss, true);
+    window.addEventListener('scroll', closeQrPopup, true);
+  }, 0);
+}
+
+// ====================================================
+// DESKTOP: ESCAPE CLOSES CNO'S CALC POPUP
+// Only when nothing of ours is open on top of it (QR, Sharp FV, injury popup, saved-filter boxes):
+// those close first on their own Escape.
+// ====================================================
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
+  if (document.documentElement.classList.contains('lh-mobile')) return;
+  const panel = document.querySelector('[id$="PanelPopupCalc"]');
+  if (!panel || panel.offsetParent === null || getComputedStyle(panel).display === 'none' || getComputedStyle(panel).visibility === 'hidden') return;
+  if (document.getElementById('cno-qr-overlay') || document.querySelector('#cno-save-filter-modal, #cno-apply-filter-modal')) return;
+  if (typeof cnoSharpPopupState !== 'undefined' && cnoSharpPopupState) return;
+  if (typeof cnoInjuryPopup !== 'undefined' && cnoInjuryPopup) return;
+  const close = panel.querySelector('[id$="btnClose"]') || document.querySelector('[id$="btnClose"]');
+  if (close) { e.preventDefault(); close.click(); }
+}, true);

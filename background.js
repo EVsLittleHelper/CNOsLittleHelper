@@ -165,13 +165,53 @@ function setBadgeState(hasUpdate) {
   }
 }
 
+// The toolbar button (and, on Firefox for Android, the add-on in the Extensions menu) opens Settings
+chrome.action.onClicked.addListener(() => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('options.html') });
+});
+
 // Lets the content script's "CNO LH Options" button open the options page in a new tab
-chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (msg && msg.type === 'cno-open-options' && sender.id === chrome.runtime.id) {
-    chrome.tabs.create({ url: chrome.runtime.getURL('options.html') });
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  // "Open both bets" (calc popups): each bet in its own tab. Opened from here, so the browser's
+  // pop-up blocker doesn't stop the second one. Only from the extension's own pages / CNO tabs,
+  // only web links, at most two.
+  if (msg && msg.type === 'cno-open-bets' && sender.id === chrome.runtime.id && Array.isArray(msg.urls)) {
+    const urls = msg.urls.filter(u => typeof u === 'string' && /^https?:\/\//i.test(u)).slice(0, 2);
+    const at = sender.tab && typeof sender.tab.index === 'number' ? sender.tab.index : undefined;
+    urls.forEach((url, i) => {
+      const opts = { url, active: i === 0 };
+      if (at !== undefined) opts.index = at + 1 + i;
+      if (sender.tab && sender.tab.id !== undefined) opts.openerTabId = sender.tab.id;
+      try {
+        const p = chrome.tabs.create(opts);
+        if (p && p.catch) p.catch(() => chrome.tabs.create({ url, active: i === 0 }));
+      } catch (e) { chrome.tabs.create({ url, active: i === 0 }); }
+    });
+    sendResponse({ ok: urls.length > 0 });
   }
-  if (msg && msg.type === 'cno-open-transfer' && sender.id === chrome.runtime.id) {
-    chrome.tabs.create({ url: chrome.runtime.getURL('transfer.html' + (msg.tab === 'share' ? '#share' : '')) });
+  // sameTab (phone layout): open in the CNO tab itself, so the page's ← comes back to CNO
+  const openPage = (path) => {
+    const url = chrome.runtime.getURL(path);
+    if (msg.sameTab && sender.tab && sender.tab.id !== undefined) {
+      try {
+        const p = chrome.tabs.update(sender.tab.id, { url });
+        if (p && p.catch) p.catch(() => chrome.tabs.create({ url }));
+        return;
+      } catch (e) { /* fall through */ }
+    }
+    chrome.tabs.create({ url });
+  };
+  if (msg && msg.type === 'cno-open-options' && sender.id === chrome.runtime.id) openPage('options.html');
+  if (msg && msg.type === 'cno-open-transfer' && sender.id === chrome.runtime.id) openPage('transfer.html' + (msg.tab === 'share' ? '#share' : ''));
+  if (msg && msg.type === 'cno-open-sharps' && sender.id === chrome.runtime.id) openPage('sharp-books.html');
+  // Close a tab left stuck on CNO's sportsbook redirect page after the book's app opened (Firefox Android)
+  if (msg && msg.type === 'cno-close-leftover' && sender.id === chrome.runtime.id && sender.tab
+      && /^https?:\/\/([^/]*\.)?crazyninjaodds\.com\/site\/redirect\/deeplink\.aspx/i.test(sender.url || '')) {
+    const t = sender.tab;
+    try {
+      if (t.openerTabId != null) chrome.tabs.update(t.openerTabId, { active: true }, () => void chrome.runtime.lastError);
+      chrome.tabs.remove(t.id, () => void chrome.runtime.lastError);
+    } catch (e) { /* ignore */ }
   }
 });
 
@@ -274,4 +314,64 @@ async function cnoSyncNewSharpDefaults() {
 
 chrome.runtime.onInstalled.addListener((details) => {
   if (details && details.reason === 'update') cnoSyncNewSharpDefaults();
+});
+
+// ====================================================
+// CNO SETTINGS FOR BACKUP / RESTORE
+// The backup page asks for CNO's Settings to be read or restored; it's done by the content script
+// in a crazyninjaodds.com tab (so CNO's sign-in goes with the requests). Uses an open CNO tab when
+// there is one, otherwise opens CNO's Settings page in the background and closes it afterwards.
+// ====================================================
+const CNO_SETTINGS_PAGE = 'https://crazyninjaodds.com/site/account/settings.aspx';
+
+function cnoWaitTabLoaded(tabId, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { chrome.tabs.onUpdated.removeListener(onUpd); reject(new Error('CNO took too long to load')); }, timeoutMs);
+    const onUpd = (id, info) => {
+      if (id !== tabId || info.status !== 'complete') return;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpd);
+      resolve();
+    };
+    chrome.tabs.onUpdated.addListener(onUpd);
+    chrome.tabs.get(tabId, (t) => { if (t && t.status === 'complete') { clearTimeout(timer); chrome.tabs.onUpdated.removeListener(onUpd); resolve(); } });
+  });
+}
+
+function cnoAskTab(tabId, payload) {
+  return new Promise((resolve) => {
+    chrome.tabs.sendMessage(tabId, payload, (res) => {
+      if (chrome.runtime.lastError) resolve(null); else resolve(res);
+    });
+  });
+}
+
+async function cnoRunCnoSettings(op, saved) {
+  const payload = { type: 'cno-cno-settings-run', op, saved };
+  const tabs = await new Promise(r => chrome.tabs.query({ url: ['*://crazyninjaodds.com/*', '*://*.crazyninjaodds.com/*'] }, r));
+  for (const t of tabs || []) {
+    if (t.status !== 'complete') continue;
+    const res = await cnoAskTab(t.id, payload);
+    if (res) return res;
+  }
+  // None open (or none answering): open CNO's Settings page in the background
+  const tab = await new Promise(r => chrome.tabs.create({ url: CNO_SETTINGS_PAGE, active: false }, r));
+  try {
+    await cnoWaitTabLoaded(tab.id, 30000);
+    let res = null;
+    for (let i = 0; i < 10 && !res; i++) { // the content script may need a moment
+      res = await cnoAskTab(tab.id, payload);
+      if (!res) await new Promise(r => setTimeout(r, 500));
+    }
+    return res || { ok: false, error: "couldn't talk to the CNO page" };
+  } finally {
+    try { chrome.tabs.remove(tab.id); } catch (e) { /* ignore */ }
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.type !== 'cno-cno-settings' || sender.id !== chrome.runtime.id) return;
+  if (!sender.url || !sender.url.startsWith(chrome.runtime.getURL(''))) return; // extension pages only
+  cnoRunCnoSettings(msg.op, msg.saved).then(sendResponse, (e) => sendResponse({ ok: false, error: e.message || String(e) }));
+  return true;
 });

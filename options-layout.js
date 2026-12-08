@@ -100,7 +100,7 @@
     syncVersion();
   }
 
-  // New default sharp book sets added by an update: a "New" tag on Devigging and a note in it
+  // New default sharp book sets added by an update: a "New" tag on Custom Sharps & Devigging and a note in it
   function syncAddedSharp() {
     chrome.storage.local.get(['cno_sharp_defaults_added'], (d) => {
       const added = d && d.cno_sharp_defaults_added;

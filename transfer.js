@@ -148,7 +148,7 @@ async function doBackup() {
     if (areas.includes('helper')) data.helper = cur.helper;
     if (areas.includes('filters')) data.filters = cur.filters;
     if (areas.includes('sharp')) data.sharp = cur.sharp || { devigMethod: 'worstcase', sets: [] };
-    if (areas.includes('cno')) data.cno = (await cnoFetchCnoSettings()).fields;
+    if (areas.includes('cno')) data.cno = await cnoCnoSettingsViaTab('read');
     const name = await saveXmlFile(cnoBuildTransferXml(data, 'backup'), `CNOsLittleHelper-backup-${fileStamp()}${CNO_FILE_EXT}`);
     if (name) msg('backupMsg', 'ok', `Backed up ${areas.map(a => AREAS.find(x => x.id === a).label.replace(/ \(.*\)$/, '')).join(', ')} to ${name}.`);
     else msg('backupMsg', '', '');
@@ -246,7 +246,7 @@ async function onRestoreFile() {
       }
       if (areas.includes('cno')) {
         try {
-          const r = await cnoRestoreCnoSettings(data.cno);
+          const r = await cnoCnoSettingsViaTab('restore', data.cno);
           const notes = [];
           if (r.notFound.length) notes.push(`not on CNO's page anymore: ${r.notFound.join(', ')}`);
           if (r.mismatches.length) notes.push(`didn't take: ${r.mismatches.join(', ')}`);

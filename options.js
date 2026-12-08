@@ -15,7 +15,12 @@ document.addEventListener('DOMContentLoaded', () => {
     mainTableDensity: 'standard',
     customSharpDevig: true,
     excludePlayerUndersDefault: false,
-    hideEvSlipWhenEmpty: false
+    hideEvSlipWhenEmpty: false,
+    layoutMode: 'auto',
+    phoneHomeRedirect: true,
+    phoneCardMenuBtn: false,
+    discordChannelUrl: '',
+    discordOpenOnDesktop: false
   }, (items) => {
     document.getElementById('enableFilterModernization').checked = items.enableFilterModernization;
     document.getElementById('enablePctBadges').checked = items.enablePctBadges;
@@ -32,6 +37,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('customSharpDevig').checked = items.customSharpDevig;
     document.getElementById('excludePlayerUndersDefault').checked = items.excludePlayerUndersDefault;
     document.getElementById('hideEvSlipWhenEmpty').checked = items.hideEvSlipWhenEmpty;
+    document.getElementById('layoutMode').value = items.layoutMode || 'auto';
+    document.getElementById('phoneHomeRedirect').checked = items.phoneHomeRedirect !== false;
+    document.getElementById('phoneCardMenuBtn').checked = !!items.phoneCardMenuBtn;
+    document.getElementById('discordChannelUrl').value = items.discordChannelUrl || '';
+    document.getElementById('discordOpenOnDesktop').checked = !!items.discordOpenOnDesktop;
     syncDensityEnabled();
   });
 
@@ -45,6 +55,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const densitySelect = document.getElementById('mainTableDensity');
   densitySelect.addEventListener('click', (e) => e.stopPropagation()); // it sits inside the setting's <label>
   densitySelect.addEventListener('change', saveOptions);
+  document.getElementById('layoutMode').addEventListener('change', saveOptions);
+  document.getElementById('discordChannelUrl').addEventListener('change', saveOptions);
   document.getElementById('modernizeMainTables').addEventListener('change', syncDensityEnabled);
 
   // Check GitHub for a newer release every time the options page opens
@@ -66,15 +78,15 @@ document.addEventListener('DOMContentLoaded', () => {
     openShownBooksModal();
   });
 
-  // Backup / restore and import / export open in their own tab
-  document.getElementById('openBackup').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('transfer.html') }));
-  document.getElementById('openShare').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('transfer.html#share') }));
+  // Backup / restore and import / export open in their own tab (on a phone: this tab, ← comes back)
+  document.getElementById('openBackup').addEventListener('click', () => lhOpenExtPage('transfer.html'));
+  document.getElementById('openShare').addEventListener('click', () => lhOpenExtPage('transfer.html#share'));
 
   // Sharp books editor opens in its own tab (it's too big for a popup)
   document.getElementById('setupSharpBooks').addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    chrome.tabs.create({ url: chrome.runtime.getURL('sharp-books.html') });
+    lhOpenExtPage('sharp-books.html');
   });
 
   document.getElementById('requestFeature').addEventListener('click', () => openFeedbackEmail('feature'));
@@ -97,7 +109,12 @@ function saveOptions() {
     mainTableDensity: document.getElementById('mainTableDensity').value,
     customSharpDevig: document.getElementById('customSharpDevig').checked,
     excludePlayerUndersDefault: document.getElementById('excludePlayerUndersDefault').checked,
-    hideEvSlipWhenEmpty: document.getElementById('hideEvSlipWhenEmpty').checked
+    hideEvSlipWhenEmpty: document.getElementById('hideEvSlipWhenEmpty').checked,
+    layoutMode: document.getElementById('layoutMode').value,
+    phoneHomeRedirect: document.getElementById('phoneHomeRedirect').checked,
+    phoneCardMenuBtn: document.getElementById('phoneCardMenuBtn').checked,
+    discordChannelUrl: document.getElementById('discordChannelUrl').value.trim(),
+    discordOpenOnDesktop: document.getElementById('discordOpenOnDesktop').checked
   };
 
   chrome.storage.local.set(settings, () => {

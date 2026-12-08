@@ -64,12 +64,84 @@ const CNO_USER_SETTING_DEFAULTS = {
   customSharpDevig: true,
   excludePlayerUndersDefault: false,
   hideEvSlipWhenEmpty: false,          // Positive EV: hide the EV Bet Slip until a leg is added
+  layoutMode: 'auto',                  // phone layout: 'auto' (phones), 'phone' (always), 'desktop' (never)
+  phoneHomeRedirect: true,             // phone layout: opening crazyninjaodds.com goes straight to Positive EV
+  phoneCardMenuBtn: false,             // phone layout: a ⋯ button on each Positive EV card (same as a tap)
+  discordChannelUrl: '',               // Copy for Discord then opens this channel (phone layout; desktop if allowed)
+  discordOpenOnDesktop: false,
   useClassicFilterView: false,          // Switch to Classic / Enhanced View (was in the site's localStorage)
   enableRightClickDevig: true,          // game page right-click devig checkbox (was in the site's localStorage)
   excludePlayerUndersByPage: {}         // { 'positive-ev': true|false } (was in the site's localStorage)
 };
 
 let userSettings = JSON.parse(JSON.stringify(CNO_USER_SETTING_DEFAULTS));
+
+// ====================================================
+// PHONE LAYOUT SWITCH
+// "lh-mobile" on <html> turns on the phone layout (content.css / the mobile code check it).
+// Auto: a touch screen with no mouse, in a phone-width window. The Options page can force it
+// on (Phone) or off (Desktop).
+// ====================================================
+function cnoIsPhoneLayout() {
+  const mode = (typeof userSettings !== 'undefined' && userSettings.layoutMode) || 'auto';
+  if (mode === 'phone') return true;
+  if (mode === 'desktop') return false;
+  const touchOnly = !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+  // The screen's short side, so a phone turned sideways stays in the phone layout
+  const scr = window.screen ? Math.min(window.screen.width || Infinity, window.screen.height || Infinity) : Infinity;
+  return touchOnly && Math.min(scr, window.innerWidth) <= 820;
+}
+function cnoApplyLayoutClass() {
+  const el = document.documentElement;
+  if (!el) return;
+  const on = cnoIsPhoneLayout();
+  if (el.classList.contains('lh-mobile') !== on) el.classList.toggle('lh-mobile', on);
+}
+// First load in the phone layout: keep the page covered ("Loading…") until the phone screen is
+// ready (mobile.js takes the cover off), instead of flashing CNO's desktop page. Opening the home
+// page fresh (typed, bookmark, home-screen shortcut) goes straight to Positive EV.
+function lhBootPath() { return /\/site\/tools\/positive-ev\.aspx$/i.test(location.pathname); }
+function lhHomePath() { return /^\/(default\.aspx)?$/i.test(location.pathname); }
+function lhBoot(on) {
+  const el = document.documentElement;
+  if (!el) return;
+  el.classList.toggle('lh-booting', !!on);
+  if (on) setTimeout(() => el.classList.remove('lh-booting'), 8000); // never stuck covered
+}
+function lhFreshVisit() {
+  try { if (sessionStorage.getItem('lh_home_ok')) return false; } catch (e) { /* ignore */ }
+  try { return !document.referrer || !/(^|\.)crazyninja(odds|mike)\.com$/i.test(new URL(document.referrer).hostname); } catch (e) { return true; }
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && !/^(chrome|moz)-extension:$/.test(location.protocol)) {
+  cnoApplyLayoutClass();
+  const lhOnCno = /(^|\.)crazyninjaodds\.com$/i.test(location.hostname);
+  const lhOnCnm = /(^|\.)crazyninjamike\.com$/i.test(location.hostname);
+  // Every page is covered on load in the phone layout: Positive EV until its phone screen is up,
+  // any other page until it has loaded and its top bar is in place (mobile.js)
+  if ((lhOnCno || lhOnCnm) && cnoIsPhoneLayout()) lhBoot(true);
+  if (lhOnCno || lhOnCnm) {
+    try {
+      chrome.storage.local.get({ layoutMode: 'auto', phoneHomeRedirect: true }, (d) => {
+        userSettings.layoutMode = d.layoutMode;
+        const phone = cnoIsPhoneLayout();
+        if (lhOnCno && phone && lhHomePath() && d.phoneHomeRedirect !== false && lhFreshVisit()) {
+          lhBoot(true);
+          location.replace('/site/tools/positive-ev.aspx');
+          return;
+        }
+        lhBoot(phone);
+      });
+    } catch (e) { lhBoot(false); }
+  }
+  window.addEventListener('resize', cnoApplyLayoutClass, { passive: true });
+  try {
+    chrome.storage.local.get({ layoutMode: 'auto' }, (d) => { userSettings.layoutMode = d.layoutMode; cnoApplyLayoutClass(); });
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area === 'local' && ch.layoutMode) { userSettings.layoutMode = ch.layoutMode.newValue || 'auto'; cnoApplyLayoutClass(); }
+    });
+  } catch (e) { /* ignore */ }
+}
 let userSettingsLoaded = false;
 
 // Saves one setting (and updates the in-memory copy right away)
@@ -297,6 +369,7 @@ function parseBooksCsv(text) {
   const iCode = header.indexOf('shortcode');
   const iName = header.indexOf('fullname');
   const iShow = header.indexOf('showbydefault');
+  const iPct = header.indexOf('ispercentage');
   if (iCode === -1) return [];
   return lines.slice(1).map(l => {
     const c = parseCsvLine(l);
@@ -304,7 +377,8 @@ function parseBooksCsv(text) {
     return {
       shortCode: code,
       fullName: (iName !== -1 && c[iName]) ? c[iName] : code,
-      showByDefault: iShow === -1 ? true : String(c[iShow]).toUpperCase() !== 'FALSE'
+      showByDefault: iShow === -1 ? true : String(c[iShow]).toUpperCase() !== 'FALSE',
+      isPercentage: iPct !== -1 && String(c[iPct]).toUpperCase() === 'TRUE'
     };
   }).filter(b => b.shortCode);
 }
@@ -791,18 +865,23 @@ const CNO_BACKUP_HELPER_EXTRA_KEYS = [
   'gameBookVisibility',      // shown books on game pages
   'cno_game_pair_lines',     // game page: pair 2-/3-way lines
   'cno_game_liq_threshold',  // game page: liquidity highlight
-  'cno_default_boost',       // Odds Boost: default boost type / amount
+  'cno_default_boost',       // Odds Boost: default amount for each boost type
   'sharpShowBetSize'         // Sharp FV popup: show / hide bet size
 ];
 const CNO_BACKUP_FILTERS_KEY = 'cno_saved_filters';
 const CNO_BACKUP_SHARP_KEY = 'sharpBookConfig';
 const CNO_STORAGE_NOT_BACKED_UP = [
   'cno_books_sheet_cache', 'cno_site_defaults_cache', 'cno_dismissed_notice',
+  'cno_sharps_auto_defaults', 'lh_tip_default_sharps', // first-time note about the default sharp books
   'cno_last_update_check', 'cno_checked_version', 'updateAvailable', 'latestVersion',
   'downloadUrl', 'releasePageUrl',
   'cno_team_abbr_cache', 'cno_market_abbr_cache', // Devigger comment abbreviations (Google Sheet copies)
   'cno_ev_slip', // the EV Bet Slip's current legs and boost (temporary)
-  'cno_sharp_defaults_offered', 'cno_sharp_defaults_added' // default sharp sets already offered / last batch added on update
+  'lh_cno_menu', // copy of CNO's menu, for the phone ☰ menu on crazyninjamike.com pages
+  'lh_tip_rotate', // the Game Odds "turn your phone sideways" tip was seen
+  'lh_tip_tour',   // phone layout: the first-visit tour was seen
+  'cno_sharp_defaults_offered', 'cno_sharp_defaults_added', // default sharp sets already offered / last batch added on update
+  'lh_tip_longpress' // phone layout: the long-press tip was shown
 ];
 
 function cnoBackupHelperKeys() {
@@ -933,6 +1012,39 @@ async function cnoRestoreCnoSettings(saved) {
   // Tool pages re-read CNO's defaults (they're cached for a day)
   try { chrome.storage.local.remove('cno_site_defaults_cache'); } catch (e) { /* ignore */ }
   return { applied, notFound, mismatches };
+}
+
+// Backup / restore pages run these through a CNO tab (background.js), so the requests go out from
+// crazyninjaodds.com itself with your sign-in. From the extension's own page, Firefox doesn't
+// send CNO's sign-in cookies, so CNO saw a signed-out visitor and nothing was read or saved.
+if (typeof location !== 'undefined' && /(^|\.)crazyninjaodds\.com$/i.test(location.hostname)) {
+  try {
+    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+      if (!msg || msg.type !== 'cno-cno-settings-run' || sender.id !== chrome.runtime.id) return;
+      (async () => {
+        try {
+          if (msg.op === 'read') sendResponse({ ok: true, fields: (await cnoFetchCnoSettings()).fields });
+          else if (msg.op === 'restore') sendResponse({ ok: true, result: await cnoRestoreCnoSettings(msg.saved) });
+          else sendResponse({ ok: false, error: 'unknown request' });
+        } catch (e) { sendResponse({ ok: false, error: e.message || String(e) }); }
+      })();
+      return true;
+    });
+  } catch (e) { /* ignore */ }
+}
+
+// From the extension's own pages: ask background.js to run it in a CNO tab
+function cnoCnoSettingsViaTab(op, saved) {
+  return new Promise((resolve, reject) => {
+    try {
+      chrome.runtime.sendMessage({ type: 'cno-cno-settings', op, saved }, (res) => {
+        const err = chrome.runtime.lastError;
+        if (err) { reject(new Error(err.message)); return; }
+        if (!res || !res.ok) { reject(new Error((res && res.error) || "couldn't reach CNO")); return; }
+        resolve(op === 'read' ? res.fields : res.result);
+      });
+    } catch (e) { reject(e); }
+  });
 }
 
 // Saved values that didn't come out the same after a restore
@@ -1087,4 +1199,85 @@ function cnoRowScanned(row, key, data) {
   if (seen && seen.data === data && seen.epoch === cnoScanEpoch) return true;
   row[k] = { data, epoch: cnoScanEpoch };
   return false;
+}
+
+// After Copy for Discord: open the Discord channel set in Settings (the app, where links open in it),
+// so the post can be pasted there. Phone layout only, unless allowed on desktop too.
+let cnoCopyOnlyUntil = 0;
+function cnoOpenDiscordChannel() {
+  if (Date.now() < cnoCopyOnlyUntil) { cnoCopyOnlyUntil = 0; return; } // long-pressed: copy only
+  const url = String((typeof userSettings !== 'undefined' && userSettings.discordChannelUrl) || '').trim();
+  if (!/^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/channels\/(?:\d+|@me)\/\d+\/?$/i.test(url)) return;
+  const phone = typeof cnoIsPhoneLayout === 'function' && cnoIsPhoneLayout();
+  if (!phone && !userSettings.discordOpenOnDesktop) return;
+  setTimeout(() => { try { window.open(url, '_blank', 'noopener'); } catch (e) { /* ignore */ } }, 200);
+}
+
+// Long-press a Copy for Discord button to copy without opening Discord. The copy runs when the
+// finger lifts (the clipboard needs that tap), and the normal click after it is skipped.
+function cnoDiscordCopyHold(el) {
+  if (!el || el._cnoCopyHold) return el;
+  el._cnoCopyHold = true;
+  let t = null, held = false, x0 = 0, y0 = 0, skipUntil = 0;
+  const cancel = () => { clearTimeout(t); t = null; };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    held = false; x0 = e.clientX; y0 = e.clientY; cancel();
+    t = setTimeout(() => {
+      t = null; held = true;
+      try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) { /* ignore */ }
+    }, 480);
+  });
+  el.addEventListener('pointermove', (e) => { if (t && (Math.abs(e.clientX - x0) > 10 || Math.abs(e.clientY - y0) > 10)) cancel(); });
+  const release = () => {
+    cancel();
+    if (!held) return;
+    held = false;
+    skipUntil = Date.now() + 800;
+    cnoCopyOnlyUntil = Date.now() + 3000;
+    el.click();
+  };
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+  el.addEventListener('pointerleave', () => { cancel(); held = false; });
+  el.addEventListener('click', (e) => {
+    if (e.isTrusted && Date.now() < skipUntil) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.style.webkitTouchCallout = 'none';
+  el.style.userSelect = 'none';
+  return el;
+}
+
+// "Open both bets": each bet in its own tab. The extension's background opens them, so the
+// browser's pop-up blocker doesn't stop the second one. If that can't be reached, the page opens
+// the first and the button turns into "Now open <book>" for the second.
+function cnoOpenBothBets(btn, sides, setLabel) {
+  const [a, b] = sides;
+  if (btn._cnoSecond) {
+    const s = btn._cnoSecond;
+    btn._cnoSecond = null;
+    try { window.open(s.url, '_blank', 'noopener'); } catch (e) { /* ignore */ }
+    setLabel('Open both bets');
+    return;
+  }
+  const fallback = () => {
+    try { window.open(a.url, '_blank', 'noopener'); } catch (e) { /* ignore */ }
+    btn._cnoSecond = b;
+    setLabel(`Now open ${b.book || 'the 2nd bet'}`);
+    clearTimeout(btn._cnoSecondT);
+    btn._cnoSecondT = setTimeout(() => { if (btn._cnoSecond) { btn._cnoSecond = null; setLabel('Open both bets'); } }, 20000);
+  };
+  try {
+    chrome.runtime.sendMessage({ type: 'cno-open-bets', urls: [a.url, b.url] }, (r) => {
+      if (chrome.runtime.lastError || !r || !r.ok) fallback();
+    });
+  } catch (e) { fallback(); }
+}
+
+// The Copy for Discord button's name: "Copy and Open Discord" when it will also open your channel
+function cnoDiscordCopyLabel() {
+  const url = String((typeof userSettings !== 'undefined' && userSettings.discordChannelUrl) || '').trim();
+  const phone = typeof cnoIsPhoneLayout === 'function' && cnoIsPhoneLayout();
+  return url && (phone || userSettings.discordOpenOnDesktop) ? 'Copy and Open Discord' : 'Copy for Discord';
 }

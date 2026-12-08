@@ -1,3 +1,39 @@
+1.2.7
+FEATURE ADDITIONS:
+-- EV Bet Slip: refresh button updates the odds and CNO fair odds
+-- Sharp FV / Bet Slip: average sharp sets send the books' odds (AVGB) to the Devigger
+-- Two-bet Calc popups (Low Hold, Arbitrage, Hedge): QR codes for both bets side by side
+-- Phone layout: CNO's pages become an app-style screen on phones
+    -Cards for Positive EV/Parlay Builder, Arbitrage, Low Hold, Odds Boost, Free Bet, Risk Free Bet, Bet & Get and Win & Get
+    -Game Odds: cards in portrait, full table in landscape, with each line's book count; Games list and Markets (with search)
+    -☰ menu replaces CNO's navigation on every page, in a new order; "Switch to desktop view" at the bottom
+    -Filter chips: tap to edit, hold to remove (with Undo); hold Filters for your saved filters
+   -Refresh button or pull down to refresh; shows how old the results are, with a reminder after 3 minutes
+    -Tap a bet for its sheet: CNO and sharp fair odds side by side (warns when they disagree), QK and bet size, odds at every book, game page link, QR, Copy for Discord, Devigger
+    -Bet slip: hold the bar to clear (with Undo), swipe a leg to remove it
+    -First-visit tour, plus a Tips and shortcuts page in the ☰ menu
+    -Opening crazyninjaodds.com goes straight to Positive EV (can be turned off)
+    -Optional ⋯ button on cards (Settings)
+-- Firefox for Android supported
+-- Copy for Discord can open your Discord channel afterwards (on by default on phones, optional on desktop)
+-- EV Bet Slip: Promo choice (Profit boost / Free bet / Risk-free), carried into Copy for Discord
+-- EV Bet Slip: shows how old each leg's odds are, with a refresh; asks before removing legs whose lines are gone
+-- EV Bet Slip: tap or hover a leg's CNO or partial-sharp badge to see where its fair odds came from; same game parlay correlation note; Kelly note when no bankroll is set
+-- Sharp FV: note when default sharp books were loaded for you
+-- Calc popup closes with Escape (desktop)
+-- Clear all also minimizes the bet slip and resets it to Profit boost, 0%
+
+BUG FIXES:
+-- Security: text from the injury and AP ranking sheets is now escaped before it's shown 
+-- Odds Surge EV and Devigger odds were wrong on certain outlier bets (now uses CNO's math, e.g. -6500 with +50 → -194)
+-- Full Wager Boost now counted in Sharp FV and Devigger links
+-- Win & Get Devigger final odds corrected
+-- Odds of 5+ digits (e.g. +24500) now read correctly
+-- Odds Boost and Risk Free Bet no longer get stuck loading when nothing is picked (defaults filled in; Risk Free defaults to 100% free bet)
+-- Loading indicators now follow CNO's own updates
+-- Much lower CPU use on large results tables
+-- Bet slip no longer disappears if one leg can't be shown
+
 1.2.6
 FEATURE ADDITIONS:
 -- Custom sharp book sets can target specific markets, using CNO's search syntax (quotes, OR, AND, -). By default, Circa for NFL player touchdowns and Circa-Pinny for NHL player goals.

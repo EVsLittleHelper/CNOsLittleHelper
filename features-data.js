@@ -139,7 +139,7 @@ function buildApRankedEventHtml(eventText, sportKey) {
     const safe = escapeHtmlForAp(team);
     if (rank) {
       changed = true;
-      return `${safe} <span class="cno-ap-rank" style="color:#0284c7; font-weight:bold; font-size:0.85em;">(#${rank})</span>`;
+      return `${safe} <span class="cno-ap-rank" style="color:#0284c7; font-weight:bold; font-size:0.85em;">(#${escapeHtmlForAp(String(rank))})</span>`;
     }
     return safe;
   });
@@ -549,7 +549,7 @@ function createInjuryBadge(injuryInfo) {
   }
   tooltip += ' (Click to search status on Google)';
 
-  return `<span class="cno-injury-badge" title="${escapeAttrForInjury(tooltip)}" data-cno-name="${escapeAttrForInjury(playerName)}" data-cno-status="${escapeAttrForInjury(status)}" data-cno-label="${escapeAttrForInjury(meta.label)}" data-cno-bg="${escapeAttrForInjury(meta.bg)}" data-cno-details="${escapeAttrForInjury(details)}" data-cno-refreshed="${escapeAttrForInjury(latestInjuryTimestamp || '')}" style="background:${meta.bg}; color:${fg}; padding:2px 5px; border-radius:3px; font-size:0.65em; font-weight:bold; line-height:1.2; margin-right:4px; display:inline-block; vertical-align:middle; cursor:pointer;">${status}</span>`;
+  return `<span class="cno-injury-badge" title="${escapeAttrForInjury(tooltip)}" data-cno-name="${escapeAttrForInjury(playerName)}" data-cno-status="${escapeAttrForInjury(status)}" data-cno-label="${escapeAttrForInjury(meta.label)}" data-cno-bg="${escapeAttrForInjury(meta.bg)}" data-cno-details="${escapeAttrForInjury(details)}" data-cno-refreshed="${escapeAttrForInjury(latestInjuryTimestamp || '')}" style="background:${meta.bg}; color:${fg}; padding:2px 5px; border-radius:3px; font-size:0.65em; font-weight:bold; line-height:1.2; margin-right:4px; display:inline-block; vertical-align:middle; cursor:pointer;">${escapeAttrForInjury(status)}</span>`;
 }
 
 // ---- Click-to-open injury detail card with a Google search link ----
@@ -785,7 +785,7 @@ function processPlayerTableRefreshTimestamp() {
   // The space is always kept so the gap between the filters and the table doesn't change;
   // when there's nothing to show, the same line is rendered invisibly.
   const html = showNotice
-    ? `<span class="cno-injury-updated">Injury statuses last refreshed at ${tsToDisplay}</span>`
+    ? `<span class="cno-injury-updated">Injury statuses last refreshed at ${escapeAttrForInjury(tsToDisplay)}</span>`
     : `<span class="cno-injury-updated" style="visibility:hidden;" aria-hidden="true">Injury statuses last refreshed at 00:00</span>`;
   if (banner.dataset.cnoHtml !== html) {
     banner.innerHTML = html;

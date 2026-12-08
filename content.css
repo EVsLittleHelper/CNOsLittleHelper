@@ -386,12 +386,12 @@ html.cno-modern-ui #cno-title-row {
 html.cno-modern-ui #cno-title-row > h1 {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  font-size: 1.4rem;
-  font-weight: 700;
+  font-size: 1.3rem;
+  font-weight: 600;
   font-stretch: normal;
   line-height: 1.3;
-  letter-spacing: 0.01em;
-  word-spacing: 0.06em;
+  letter-spacing: normal;
+  word-spacing: normal;
   color: #0f172a;
 }
 
@@ -1299,3 +1299,930 @@ a.cno-calc-slip-btn svg { width: 15px; height: 15px; }
 .cno-slip-quick-clear.cno-confirm:hover { background: #b91c1c; color: #ffffff; }
 /* Closed bar: "+30% boost" tag after the book */
 .cno-slip-boost-tag { font-size: 11.5px; font-weight: 700; color: #534AB7; background: #EEEDFE; border: 1px solid #CECBF6; border-radius: 999px; padding: 1px 8px; }
+/* EV Bet Slip: refresh (spins while working) and legs the book no longer offers */
+@keyframes cno-slip-spin { to { transform: rotate(360deg); } }
+.cno-slip-refresh.cno-spin svg { animation: cno-slip-spin .8s linear infinite; }
+.cno-slip-gone { font-size: 11px; font-weight: 600; color: #b45309; margin-top: 1px; }
+.cno-slip-leg.cno-slip-leg-gone .cno-slip-leg-name, .cno-slip-leg.cno-slip-leg-gone .cno-slip-leg-right { opacity: .55; }
+/* Two-bet Calc popups: QR codes for both bets */
+.cno-calc-dual-qr { text-align: center; margin: 2px 0 10px; }
+.cno-calc-dual-qr-btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 6px; cursor: pointer;
+  border: 1px solid #0284c7; background: #ffffff; color: #0369a1; font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+.cno-calc-dual-qr-btn:hover { background: #f0f9ff; }
+.cno-dual-qr-overlay {
+  position: fixed; inset: 0; z-index: 1000002; background: rgba(15, 23, 42, 0.55);
+  display: flex; align-items: center; justify-content: center; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+.cno-dual-qr-outer { background: #ffffff; border-radius: 12px; padding: 18px 22px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.3); text-align: center; max-width: 96vw; }
+.cno-dual-qr-box { display: flex; align-items: flex-start; justify-content: center; }
+.cno-dual-qr-col { width: 260px; display: flex; flex-direction: column; align-items: center; }
+.cno-dual-qr-gap { width: 140px; align-self: stretch; position: relative; flex: 0 0 auto; }
+.cno-dual-qr-gap::after { content: ""; position: absolute; left: 50%; top: 6px; bottom: 6px; border-left: 2px dashed #cbd5e1; }
+.cno-dual-qr-num { width: 26px; height: 26px; border-radius: 50%; background: #0284c7; color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
+.cno-dual-qr-book { font-weight: 700; font-size: 1rem; color: #0f172a; }
+.cno-dual-qr-bet { font-weight: 600; font-size: 0.85rem; color: #334155; margin-top: 3px; line-height: 1.3; min-height: 2.2em; }
+.cno-dual-qr-odds { font-weight: 700; font-size: 0.95rem; color: #0284c7; margin: 3px 0 8px; }
+.cno-dual-qr-code svg { width: 240px; height: 240px; display: block; }
+.cno-dual-qr-hint { font-size: 0.75rem; color: #64748b; margin-top: 10px; }
+
+/* ====================================================
+   PHONE LAYOUT (html.lh-mobile): Positive EV cards and the actions sheet (mobile.js)
+   ==================================================== */
+html.lh-mobile table.lh-cards-table { display: none !important; }
+#lh-ev-cards { display: none; }
+html.lh-mobile #lh-ev-cards {
+  display: flex; flex-direction: column; gap: 6px; margin: 6px 0 12px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.lh-card {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr) 28px; align-items: center; column-gap: 6px;
+  padding: 7px 4px 7px 4px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); cursor: pointer; -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none;
+}
+.lh-card:active { background: #f8fafc; }
+.lh-card.lh-card-on { background: #f0fdf4; border-color: #86efac; }
+.lh-card-ev { font-weight: 800; font-size: 0.76rem; color: #15803d; text-align: center; line-height: 1.1; letter-spacing: -0.02em; }
+.lh-card-ev.lh-neg { color: #b91c1c; }
+.lh-card-main, .lh-card-odds { min-width: 0; }
+.lh-card-bet { font-size: 0.86rem; line-height: 1.25; color: #0f172a; overflow-wrap: anywhere; }
+.lh-card-name { font-weight: 700; }
+.lh-card-badge { font-size: 0.62rem !important; margin-right: 4px !important; vertical-align: 1px !important; }
+.lh-card-sub { font-size: 0.72rem; line-height: 1.3; color: #64748b; margin-top: 1px; overflow-wrap: anywhere; }
+.lh-card-main .lh-card-mkt { color: #475569; }
+.lh-card-game { color: #334155; }
+.lh-card-event { margin-right: 6px; white-space: nowrap; }
+.lh-card-when { font-size: 0.66rem; color: #94a3b8; white-space: nowrap; }
+.lh-card-odds { float: right; margin-left: 8px; text-align: right; padding-top: 1px; white-space: nowrap; }
+.lh-card-price { font-weight: 800; font-size: 0.95rem; color: #0f172a; line-height: 1.15; }
+.lh-card-book { display: inline-block; margin-top: 3px; padding: 2px 7px; border-radius: 9px; background: #f1f5f9; border: 1px solid #e2e8f0; font-size: 0.74rem; font-weight: 800; color: #334155; letter-spacing: 0.02em; line-height: 1.15; }
+.lh-card-liq { margin-top: 2px; font-size: 0.68rem; font-weight: 600; color: #64748b; line-height: 1.1; }
+.lh-card-add {
+  width: 28px; height: 34px; display: inline-flex; align-items: center; justify-content: center;
+  border: none; background: none; color: #0284c7; border-radius: 50%; padding: 0; cursor: pointer;
+}
+.lh-card-add svg { width: 24px; height: 24px; }
+.lh-card-add.lh-on { color: #16a34a; }
+.lh-card-add:active { background: #e0f2fe; }
+.lh-cards-empty { padding: 24px 8px; text-align: center; color: #64748b; font-size: 0.9rem; }
+
+/* Actions sheet (slides up from the bottom) */
+.lh-sheet-wrap {
+  position: fixed; inset: 0; z-index: 1000004; background: rgba(15, 23, 42, 0); transition: background 0.18s;
+  display: flex; align-items: flex-end; justify-content: center;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.lh-sheet-wrap.lh-open { background: rgba(15, 23, 42, 0.45); }
+.lh-sheet {
+  box-sizing: border-box; width: 100%; max-width: 560px; max-height: 85vh; overflow-y: auto; background: #fff;
+  border-radius: 16px 16px 0 0; padding: 6px 14px calc(14px + env(safe-area-inset-bottom));
+  transform: translateY(100%); transition: transform 0.18s ease-out; box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.18);
+}
+.lh-sheet-wrap.lh-open .lh-sheet { transform: none; }
+.lh-sheet-grab { width: 40px; height: 4px; border-radius: 2px; background: #cbd5e1; margin: 4px auto 10px; }
+.lh-sheet-name { font-weight: 800; font-size: 1rem; color: #0f172a; }
+.lh-sheet-sub { font-size: 0.78rem; color: #64748b; margin-top: 2px; }
+.lh-sheet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 14px; }
+.lh-sheet-btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  min-height: 64px; padding: 8px 6px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc;
+  color: #0f172a; font-size: 0.8rem; font-weight: 600; cursor: pointer; text-align: center;
+}
+.lh-sheet-btn .lh-sheet-ico { color: #0284c7; display: inline-flex; }
+.lh-sheet-btn:active { background: #e0f2fe; }
+.lh-sheet-primary { background: #0284c7; border-color: #0284c7; color: #fff; }
+.lh-sheet-primary .lh-sheet-ico { color: #fff; }
+.lh-sheet-warn .lh-sheet-ico { color: #dc2626; }
+.lh-sheet-label { font-size: 0.72rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; margin: 16px 0 6px; }
+.lh-sheet-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lh-sheet-btn.lh-sheet-chip { flex-direction: row; min-height: 36px; padding: 6px 12px; border-radius: 18px; gap: 6px; font-size: 0.82rem; }
+
+/* Popups the cards open: fit the phone's width */
+/* (Sharp FV and the injury report: bottom sheets; see further down) */
+
+/* Phone layout: filters on Positive EV (mobile.js). CNO's own panel stays on the page, hidden. */
+html.lh-mobile.lh-ev-page #ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion,
+html.lh-mobile.lh-ev-page #cno-main-table-switch-line { display: none !important; }
+#lh-filter-chips { display: none; }
+html.lh-mobile #lh-filter-chips {
+  display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 6px; margin-top: 4px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+#lh-filter-chips::-webkit-scrollbar { display: none; }
+.lh-chip {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; max-width: 220px;
+  padding: 6px 11px; border-radius: 16px; border: 1px solid #e2e8f0; background: #f8fafc;
+  color: #334155; font-size: 0.8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.lh-chip-main { background: #0284c7; border-color: #0284c7; color: #fff; font-weight: 700; }
+.lh-chip-main svg { width: 14px; height: 14px; }
+.lh-chip-count { background: #fff; color: #0284c7; border-radius: 9px; padding: 0 6px; font-size: 0.72rem; line-height: 1.4; }
+
+.lh-filters-wrap { z-index: 999990; } /* under the Save / Saved / market search popups */
+.lh-fsheet { display: flex; flex-direction: column; max-height: 92vh; padding: 0; overflow: hidden; }
+.lh-fsheet-top { padding: 6px 14px 8px; border-bottom: 1px solid #e2e8f0; }
+.lh-fsheet-head { display: flex; align-items: center; gap: 6px; }
+.lh-fsheet-title { font-weight: 800; font-size: 1.05rem; color: #0f172a; flex: 1 1 auto; }
+.lh-link { border: none; background: none; color: #0284c7; font-weight: 700; font-size: 0.88rem; padding: 6px 8px; cursor: pointer; }
+.lh-iconbtn {
+  border: none; background: none; color: #475569; width: 36px; height: 36px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 1.05rem; cursor: pointer; padding: 0;
+}
+.lh-iconbtn:active { background: #f1f5f9; }
+.lh-fsheet-body { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 4px 14px 10px; }
+.lh-panel { border-bottom: 1px solid #e2e8f0; }
+.lh-panel:last-child { border-bottom: none; }
+.lh-panel-head {
+  list-style: none; cursor: pointer; padding: 12px 0; font-weight: 800; font-size: 0.9rem; color: #0f172a;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.lh-panel-head::-webkit-details-marker { display: none; }
+.lh-panel-head::after { content: '▾'; color: #94a3b8; font-size: 0.85rem; transition: transform 0.15s; }
+.lh-panel:not([open]) .lh-panel-head::after { transform: rotate(-90deg); }
+.lh-panel-body { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; }
+.lh-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.lh-label { font-size: 0.74rem; font-weight: 700; color: #475569; }
+.lh-in {
+  box-sizing: border-box; width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px;
+  background: #fff; color: #0f172a; font-size: 16px; /* 16px stops phones zooming in on focus */
+}
+.lh-in:focus { outline: 2px solid #7dd3fc; border-color: #0284c7; }
+.lh-in-row { display: flex; gap: 6px; align-items: stretch; }
+.lh-in-row .lh-in { flex: 1 1 auto; min-width: 0; }
+.lh-in-btn { flex: 0 0 auto; width: 42px; height: auto; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; color: #0284c7; }
+.lh-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lh-pair.lh-pair-wide { grid-template-columns: 1.6fr 1fr; }
+.lh-check { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 0.9rem; color: #0f172a; cursor: pointer; }
+.lh-check input { width: 20px; height: 20px; accent-color: #0284c7; margin: 0; flex: 0 0 auto; }
+.lh-seg { display: flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
+.lh-seg-btn { flex: 1 1 0; min-height: 38px; border: none; border-left: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 600; font-size: 0.84rem; cursor: pointer; }
+.lh-seg-btn:first-child { border-left: none; }
+.lh-seg-btn.lh-on { background: #0284c7; color: #fff; }
+.lh-seg-btn:disabled { color: #cbd5e1; cursor: not-allowed; }
+.lh-picker { display: flex; align-items: center; justify-content: space-between; text-align: left; cursor: pointer; }
+.lh-picker:disabled { color: #94a3b8; background: #f8fafc; cursor: not-allowed; }
+.lh-caret { color: #64748b; margin-left: 8px; }
+.lh-picklist { border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 10px; max-height: 240px; overflow-y: auto; }
+.lh-fsheet-foot {
+  display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid #e2e8f0; background: #fff;
+}
+.lh-fbtn { min-height: 44px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 700; font-size: 0.92rem; cursor: pointer; }
+.lh-fbtn-primary { background: #0284c7; border-color: #0284c7; color: #fff; }
+
+/* Clear ✕ inside the filter sheet's text boxes */
+.lh-clearable { position: relative; flex: 1 1 auto; min-width: 0; }
+.lh-clearable .lh-in { padding-right: 34px; }
+.lh-clear-x {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px;
+  display: none; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 50%;
+  background: transparent; color: #94a3b8; font-size: 0.85rem; cursor: pointer;
+}
+.lh-clearable.lh-has-text .lh-clear-x { display: inline-flex; }
+.lh-clear-x:active { background: #f1f5f9; color: #475569; }
+
+/* The site's pages are wider than a phone: don't let them make the whole page scroll sideways */
+html.lh-mobile, html.lh-mobile body { overflow-x: clip; }
+
+/* Phone layout: the EV Bet Slip as a bar along the bottom, opening as a sheet (mobile.js) */
+html.lh-mobile #cno-slip-dock {
+  position: fixed; left: 0; right: 0; bottom: 0; height: auto; z-index: 999980;
+  display: flex; flex-direction: column; justify-content: flex-end;
+}
+html.lh-mobile #cno-slip-dock[hidden] { display: none; }
+html.lh-mobile #cno-slip-dock.cno-slip-is-open { background: rgba(15, 23, 42, 0.45); }
+html.lh-mobile #cno-slip-dock .cno-slip-band { display: none !important; }
+html.lh-mobile .cno-slip-box {
+  position: relative !important; top: auto !important; right: auto !important; width: 100%; max-width: 560px; margin: 0 auto;
+  border: none; border-top: 2px solid #0284c7; border-radius: 14px 14px 0 0;
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.16); padding-bottom: env(safe-area-inset-bottom);
+}
+html.lh-mobile .cno-slip-box.cno-slip-pulse { transform-origin: center bottom; }
+html.lh-mobile .cno-slip-bar { height: 52px; padding: 0 12px; gap: 8px; font-size: 15px; }
+html.lh-mobile .cno-slip-box.cno-open .cno-slip-bar { height: 52px; }
+html.lh-mobile .cno-slip-ttl-book { max-width: 130px; }
+html.lh-mobile .cno-slip-quick-clear { display: none !important; }
+html.lh-mobile .cno-slip-qr { display: none !important; }
+html.lh-mobile .cno-slip-box.cno-open .cno-slip-body-in {
+  overflow-y: auto; overscroll-behavior: contain; max-height: calc(85vh - 52px); padding: 4px 12px 14px; font-size: 13px;
+}
+/* Keep the phone layout's text at the sizes set here (phones can enlarge text on wide pages) */
+html.lh-mobile #cno-slip-dock, html.lh-mobile #lh-ev-cards, html.lh-mobile #lh-filter-chips, .lh-sheet-wrap {
+  -webkit-text-size-adjust: none; -moz-text-size-adjust: none; text-size-adjust: none;
+}
+/* Open slip on a phone: title line */
+html.lh-mobile .cno-slip-box.cno-open .cno-slip-ttl-text { border-right: none; padding-right: 0; }
+html.lh-mobile .cno-slip-box.cno-open .cno-slip-bar { height: 44px; }
+html.lh-mobile .cno-slip-ttl-text { font-size: 14px; }
+html.lh-mobile .cno-slip-num { min-width: 22px; height: 22px; font-size: 12px; }
+html.lh-mobile .cno-slip-ttl-book { font-size: 12px; padding: 2px 7px; }
+html.lh-mobile .cno-slip-link-btn { margin-right: 2px; padding: 4px 9px; font-size: 12px; }
+/* Parlay line: "3 pick parlay" and the odds, then the boost box with "Open at DK" beside it */
+html.lh-mobile .cno-slip-parlay { margin: 6px 0 6px; align-items: flex-start; }
+html.lh-mobile .cno-slip-parlay-left { flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+html.lh-mobile .cno-slip-parlay-ttl { font-size: 13.5px; }
+html.lh-mobile .cno-slip-parlay-odds { font-size: 17px; }
+.lh-slip-boostrow { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; margin: -2px 0 8px; }
+/* Minimized bar on a phone: everything on one line (the boosted odds alone, no slashed odds) */
+html.lh-mobile .cno-slip-box:not(.cno-open) .cno-slip-bar { gap: 7px; padding: 0 10px; }
+html.lh-mobile .cno-slip-box:not(.cno-open) .cno-slip-ttl-text { font-size: 14px; }
+html.lh-mobile .cno-slip-bar .cno-slip-was { display: none; }
+html.lh-mobile .cno-slip-bar .cno-slip-boost-tag { font-size: 11.5px; padding: 1px 6px; flex: 0 0 auto; }
+html.lh-mobile .cno-slip-bar .cno-slip-pill-book { flex: 0 0 auto; }
+html.lh-mobile .cno-slip-bar-right { gap: 8px; flex: 0 0 auto; }
+html.lh-mobile .cno-slip-boost { white-space: nowrap; font-size: 12.5px; }
+html.lh-mobile .cno-slip-boost input { height: 28px; }
+html.lh-mobile a.cno-slip-action.lh-slip-open {
+  min-height: 0; height: 28px; padding: 0 10px; font-size: 12.5px; flex: 0 0 auto; gap: 5px; white-space: nowrap;
+}
+html.lh-mobile a.cno-slip-action.lh-slip-open svg { width: 14px; height: 14px; }
+/* KPI tiles: one compact row */
+html.lh-mobile .cno-slip-tiles { grid-template-columns: 1.3fr 1.1fr 0.9fr 1fr; gap: 4px; margin-bottom: 6px; }
+html.lh-mobile .cno-slip-tiles .cno-sharp-tile { padding: 4px 6px; border-radius: 6px; }
+html.lh-mobile .cno-slip-tiles .cno-sharp-tile-label { font-size: 9.5px; line-height: 1.2; }
+html.lh-mobile .cno-slip-tiles .cno-sharp-tile-boost { font-size: 9px; }
+html.lh-mobile .cno-slip-tiles .cno-sharp-tile-value { font-size: 13.5px; line-height: 1.25; }
+html.lh-mobile .cno-slip-tiles .cno-sharp-tile-sub { font-size: 9.5px; line-height: 1.2; }
+html.lh-mobile .cno-slip-tiles .cno-sharp-eye svg { width: 12px; height: 12px; }
+html.lh-mobile .cno-slip-opts { margin: 0 0 6px; }
+html.lh-mobile .cno-slip-switch-btn { padding: 4px 12px; font-size: 12px; }
+/* Legs */
+html.lh-mobile .cno-slip-leg { padding: 9px 0; gap: 10px; align-items: flex-start; }
+html.lh-mobile .cno-slip-leg-event { font-size: 11.5px; }
+html.lh-mobile .cno-slip-leg-name { font-size: 14px; }
+html.lh-mobile .cno-slip-leg-bet { font-size: 13px; line-height: 1.3; }
+html.lh-mobile .cno-slip-remove { padding-top: 2px; }
+html.lh-mobile .cno-slip-actions { gap: 8px; margin-top: 10px; }
+html.lh-mobile .cno-slip-action { min-height: 42px; }
+html.lh-mobile .cno-slip-box .cno-slip-legs { max-height: none !important; }
+html.lh-mobile #cno-slip-toast { position: absolute; top: auto !important; bottom: calc(100% + 8px); left: 8px; right: 8px; max-width: none; }
+html.lh-mobile #cno-slip-dock .cno-slip-actions-main .cno-slip-action { flex: 1 1 auto; }
+html.lh-mobile #lh-ev-cards { margin-bottom: 76px; }
+
+/* Phone layout, Positive EV: nothing above the results but the chips (CNO's title, server line,
+   filter panel, notices, support box and spacing are hidden; the small injury / rows-hidden line stays) */
+html.lh-mobile.lh-ev-page layout-body-main-right > br,
+html.lh-mobile.lh-ev-page layout-body-main-right > h1,
+html.lh-mobile.lh-ev-page #ContentPlaceHolderMain_ContentPlaceHolderRight_UpdatePanelServerInfo,
+html.lh-mobile.lh-ev-page #cno-support-callout,
+html.lh-mobile.lh-ev-page #ContentPlaceHolderMain_ContentPlaceHolderRight_UpdatePanelGridView > br,
+html.lh-mobile.lh-ev-page #ContentPlaceHolderMain_ContentPlaceHolderRight_UpdatePanelGridView > span:not([id]),
+html.lh-mobile.lh-ev-page #ContentPlaceHolderMain_ContentPlaceHolderRight_UpdatePanelGridView > input[type="submit"] { display: none !important; }
+html.lh-mobile.lh-ev-page #cno-injury-refresh-banner { margin: 4px 2px 0 !important; padding: 0 !important; min-height: 0 !important; }
+
+/* Swipes (mobile.js) */
+html.lh-mobile #lh-ev-cards { position: relative; }
+html.lh-mobile .lh-card { position: relative; z-index: 1; touch-action: pan-y; }
+html.lh-mobile .cno-slip-legs { position: relative; }
+html.lh-mobile .cno-slip-leg { position: relative; z-index: 1; background: #fff; touch-action: pan-y; }
+.lh-swipe-bg {
+  position: absolute; left: 0; right: 0; z-index: 0; border-radius: 10px; display: flex; align-items: center;
+  justify-content: space-between; padding: 0 16px; font-size: 0.8rem; font-weight: 800; color: #fff; pointer-events: none;
+}
+.lh-swipe-bg.lh-go-add { background: #16a34a; }
+.lh-swipe-bg.lh-go-remove { background: #dc2626; }
+.lh-swipe-bg.lh-go-actions { background: #0284c7; justify-content: flex-end; }
+.lh-swipe-bg.lh-leg { border-radius: 0; }
+.lh-swipe-bg:not(.lh-armed) { opacity: 0.55; }
+.lh-swiping { transition: none !important; }
+.lh-swipe-back { transition: transform 0.18s ease-out !important; }
+.lh-fsheet-top, .lh-sheet-top { touch-action: none; cursor: grab; }
+html.lh-mobile .cno-slip-box.cno-open .cno-slip-bar { touch-action: none; }
+
+/* Undo notice */
+#lh-toast {
+  position: fixed; z-index: 1000010; left: 50%; transform: translateX(-50%); bottom: 72px;
+  display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 24px); box-sizing: border-box;
+  background: #0f172a; color: #fff; border-radius: 10px; padding: 10px 14px; font-size: 0.86rem;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.3); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+#lh-toast button { border: none; background: none; color: #7dd3fc; font-weight: 800; font-size: 0.86rem; padding: 2px 4px; cursor: pointer; }
+
+/* Phone layout: top bar and ☰ menu (mobile.js); CNO's own menu bar is hidden */
+html.lh-mobile.lh-ev-page nav:has(> ul.menu) { display: none !important; }
+#lh-topbar { display: none; }
+html.lh-mobile #lh-topbar {
+  position: sticky; top: 0; z-index: 999970; display: flex; align-items: center; gap: 4px;
+  height: 48px; margin: 0 -2px 2px; padding: 0 4px; background: #fff; border-bottom: 1px solid #e2e8f0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: none; -moz-text-size-adjust: none; text-size-adjust: none;
+}
+.lh-topbar-title { flex: 1 1 auto; min-width: 0; font-weight: 800; font-size: 1.05rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lh-topbar-menu { color: #0f172a; }
+
+.lh-nav-wrap {
+  position: fixed; inset: 0; z-index: 1000006; background: rgba(15, 23, 42, 0); transition: background 0.2s;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: none; -moz-text-size-adjust: none; text-size-adjust: none;
+}
+.lh-nav-wrap.lh-open { background: rgba(15, 23, 42, 0.45); }
+.lh-nav {
+  position: absolute; left: 0; top: 0; bottom: 0; width: min(300px, 84%); background: #fff;
+  display: flex; flex-direction: column; transform: translateX(-100%); transition: transform 0.2s ease-out;
+  box-shadow: 6px 0 24px rgba(15, 23, 42, 0.2); touch-action: pan-y;
+}
+.lh-nav-wrap.lh-open .lh-nav { transform: none; }
+.lh-nav-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px 8px 16px; border-bottom: 1px solid #e2e8f0; }
+.lh-nav-brand { font-weight: 800; font-size: 1rem; color: #0f172a; }
+.lh-nav-list { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 4px 0 calc(16px + env(safe-area-inset-bottom)); }
+.lh-nav-sec { padding: 6px 0; border-bottom: 1px solid #f1f5f9; }
+.lh-nav-sec-title { padding: 8px 16px 4px; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #94a3b8; }
+.lh-nav-link {
+  display: block; width: 100%; box-sizing: border-box; text-align: left; padding: 10px 16px; border: none; background: none;
+  font-size: 0.95rem; color: #0f172a; text-decoration: none !important; cursor: pointer;
+}
+.lh-nav-link:active { background: #f1f5f9; }
+.lh-nav-link.lh-here { color: #0369a1; font-weight: 800; background: #f0f9ff; box-shadow: inset 3px 0 0 #0284c7; }
+.lh-nav-div { height: 1px; background: #f1f5f9; margin: 4px 16px; }
+.lh-nav-lh { color: #475569; font-size: 0.88rem; }
+
+
+/* Phone layout: Sharp FV and Team Injuries as sheets along the bottom of the screen */
+html.lh-mobile .cno-sharp-popup,
+html.lh-mobile .cno-injury-popup {
+  position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important;
+  width: auto !important; max-width: none !important; max-height: 80vh; overflow-y: auto; overscroll-behavior: contain;
+  box-sizing: border-box; border-radius: 16px 16px 0 0 !important; padding-bottom: calc(12px + env(safe-area-inset-bottom)) !important;
+  box-shadow: 0 -8px 28px rgba(15, 23, 42, 0.25) !important; z-index: 1000005 !important;
+  -webkit-text-size-adjust: none; -moz-text-size-adjust: none; text-size-adjust: none;
+}
+
+/* ====================================================
+   Phone layout: the Calc popup as a sheet along the bottom of the screen
+   ==================================================== */
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc {
+  position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important;
+  width: auto !important; max-width: none !important; max-height: calc(100vh - 60px); overflow-y: auto; overscroll-behavior: contain;
+  z-index: 1000003 !important;
+  box-sizing: border-box; margin: 0 !important; padding: 6px 14px calc(12px + env(safe-area-inset-bottom)) !important;
+  background: #fff !important; border: none !important; border-radius: 16px 16px 0 0 !important;
+  box-shadow: 0 -8px 28px rgba(15, 23, 42, 0.25) !important;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #0f172a; text-align: left !important;
+  -webkit-text-size-adjust: none; -moz-text-size-adjust: none; text-size-adjust: none;
+}
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc::before {
+  content: ""; display: block; width: 40px; height: 4px; border-radius: 2px; background: #cbd5e1; margin: 2px auto 10px;
+}
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc * { box-sizing: border-box; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_xp,
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_body {
+  width: 100% !important; height: auto !important; border: none !important; padding: 0 !important; background: none !important; font-family: inherit !important;
+}
+/* Tabs: a segmented switch */
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_header {
+  display: flex !important; gap: 2px; padding: 3px !important; margin: 0 0 10px !important; background: #f1f5f9 !important;
+  border-radius: 9px; height: auto !important; border: none !important; font-family: inherit !important;
+}
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_header > .ajax__tab { flex: 1 1 0; display: block !important; height: auto !important; margin: 0 !important; padding: 0 !important; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_header .ajax__tab_outer,
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_header .ajax__tab_inner,
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_header .ajax__tab_tab {
+  display: block !important; height: auto !important; padding: 0 !important; margin: 0 !important; background: none !important; border: none !important;
+}
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_header .ajax__tab_tab {
+  padding: 7px 0 !important; border-radius: 7px; text-align: center; font-size: 13px !important; font-weight: 600; color: #64748b !important; text-decoration: none !important;
+}
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_header .ajax__tab_active .ajax__tab_tab {
+  background: #fff !important; color: #0f172a !important; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+/* Title and the event lines */
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_panel { text-align: left !important; font-size: 14px; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_panel > br { display: none !important; }
+/* "+EV Calculator" repeats the +EV tab */
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc h3 { display: none !important; }
+/* The dimmed page behind it covers the top bar and the slip bar too */
+html.lh-mobile [id$="_backgroundElement"] { z-index: 1000002 !important; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .cno-calc-book .cno-qr-btn { display: none !important; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc a.cno-calc-book-link { color: #0369a1 !important; text-decoration: underline; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .ajax__tab_panel > span[id^="PopupCalc_"] { display: block; font-size: 12.5px; color: #64748b; line-height: 1.4; }
+html.lh-mobile #PopupCalc_EventName, html.lh-mobile [id^="PopupCalc_"][id$="EventName"] { font-size: 15px !important; font-weight: 700; color: #0f172a !important; }
+/* The numbers: one line each, label left, value right */
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc table {
+  width: 100% !important; margin: 10px 0 4px !important; border-collapse: collapse !important; border: none !important; font-size: 14px;
+}
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc table td {
+  border: none !important; border-bottom: 1px solid #f1f5f9 !important; padding: 8px 2px !important; height: auto !important; background: none !important; vertical-align: middle;
+}
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc table td:first-child { width: 40%; color: #64748b; text-align: left !important; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc table td:first-child b { font-weight: 600; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc table td:last-child { text-align: right !important; font-weight: 700; overflow-wrap: anywhere; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc table input[type="text"] {
+  width: 110px !important; height: 38px; padding: 6px 10px !important; font-size: 16px !important; font-weight: 700; text-align: right;
+  border: 1px solid #cbd5e1 !important; border-radius: 8px !important; background: #fff;
+}
+html.lh-mobile #PopupCalc_EVPercentage, html.lh-mobile [id^="PopupCalc_"][id$="EVPercentage"] { font-size: 17px; color: #047857; }
+/* The extension's buttons: full-width rows */
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .cno-devigger-link { display: flex !important; gap: 8px; margin: 10px 0 2px !important; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc a.cno-devigger-btn {
+  flex: 1 1 0; justify-content: center; margin: 0 !important; min-height: 40px; font-size: 13.5px !important; border-radius: 9px !important;
+}
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .cno-calc-slip,
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .cno-calc-share { display: flex; margin: 8px 0 0 !important; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .cno-calc-slip > *,
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .cno-calc-share > * {
+  flex: 1 1 auto; justify-content: center; min-height: 40px; border-radius: 9px !important;
+}
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .cno-calc-boost { margin: 8px 0 !important; justify-content: flex-start; }
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .cno-calc-boost input { font-size: 16px !important; height: 34px; }
+/* No QR codes on a phone */
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .cno-qr-btn,
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .cno-devig-qr,
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc .cno-calc-dual-qr { display: none !important; }
+/* Close: a full-width button at the bottom */
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc #btnClose,
+html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc input[id$="btnClose"] {
+  display: block; width: 100% !important; min-height: 44px; margin: 12px 0 0 !important; border: 1px solid #cbd5e1 !important;
+  border-radius: 10px !important; background: #fff !important; color: #334155 !important; font-size: 15px !important; font-weight: 700; cursor: pointer;
+}
+
+/* Phone layout, Positive EV: CNO's "+ev bets:" text and the page's footer area are hidden too */
+html.lh-mobile.lh-ev-page #ContentPlaceHolderMain_ContentPlaceHolderRight_UpdatePanelGridView { font-size: 0; }
+html.lh-mobile.lh-ev-page #ContentPlaceHolderMain_ContentPlaceHolderRight_UpdatePanelGridView > * { font-size: 1rem; }
+html.lh-mobile.lh-ev-page layout-body-main-right > span,
+html.lh-mobile.lh-ev-page footer { display: none !important; }
+
+/* ====================================================
+   Phone layout: the app screen over CNO's page (mobile.js)
+   ==================================================== */
+html.lh-app-on, html.lh-app-on body { overflow: hidden !important; overscroll-behavior: none; }
+#lh-app { display: none; }
+html.lh-app-on #lh-app {
+  position: fixed; inset: 0; z-index: 999960; display: flex; flex-direction: column;
+  background: #f8fafc; color: #0f172a; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: none; -moz-text-size-adjust: none; text-size-adjust: none;
+}
+html.lh-app-on #lh-topbar {
+  position: relative; top: auto; flex: 0 0 auto; margin: 0; padding: 0 4px; padding-top: env(safe-area-inset-top);
+  height: auto; min-height: 50px; box-shadow: 0 1px 0 #e2e8f0; border-bottom: none;
+}
+#lh-app-scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: 4px 8px 84px; /* room for the slip bar */
+}
+html.lh-app-on #lh-ev-cards { margin: 4px 0 0; }
+html.lh-app-on #lh-filter-chips { margin: 2px -8px 0; padding: 6px 8px 4px; }
+#lh-app-note { font-size: 0.68rem; color: #94a3b8; padding: 2px 2px 0; line-height: 1.35; }
+/* Getting new results: a thin moving bar under the top bar */
+.lh-app-progress { height: 2px; flex: 0 0 auto; background: transparent; overflow: hidden; position: relative; }
+html.lh-loading .lh-app-progress::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 35%; background: #0284c7; border-radius: 2px;
+  animation: lh-progress 1.1s ease-in-out infinite;
+}
+@keyframes lh-progress { 0% { left: -35%; } 100% { left: 100%; } }
+html.lh-loading #lh-ev-cards { opacity: 0.55; transition: opacity 0.2s; }
+
+/* Phone layout: the bet sheet (tap a card): the bet, odds / boost, numbers, actions (mobile.js) */
+.lh-bet-sheet .lh-sheet-top { padding-bottom: 4px; }
+.lh-bet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.lh-bet-head .lh-sheet-title { min-width: 0; }
+.lh-bet-head .lh-sheet-name { font-size: 1rem; line-height: 1.25; }
+.lh-bet-open {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 9px;
+  border: 1px solid #bae6fd; background: #f0f9ff; color: #0369a1 !important; font-weight: 800; font-size: 0.82rem; text-decoration: none !important;
+}
+.lh-bet-open svg { width: 14px; height: 14px; }
+.lh-bet-sheet > .lh-pair { margin-top: 12px; }
+.lh-bet-sheet .lh-in { min-height: 38px; font-weight: 700; }
+.lh-bet-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-top: 10px; }
+.lh-bet-tile { background: #f1f5f9; border-radius: 8px; padding: 6px 7px; min-width: 0; }
+.lh-bet-tile-label { font-size: 0.66rem; color: #64748b; font-weight: 600; }
+.lh-bet-tile-value { font-size: 0.98rem; font-weight: 800; color: #0f172a; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lh-bet-tile-sub { font-size: 0.62rem; color: #64748b; line-height: 1.2; min-height: 0.75rem; }
+.lh-bet-tile.lh-pos { background: #ecfdf5; }
+.lh-bet-tile.lh-pos .lh-bet-tile-value, .lh-bet-tile.lh-pos .lh-bet-tile-label { color: #047857; }
+.lh-bet-tile.lh-neg { background: #fef2f2; }
+.lh-bet-tile.lh-neg .lh-bet-tile-value, .lh-bet-tile.lh-neg .lh-bet-tile-label { color: #b91c1c; }
+.lh-bet-main, .lh-bet-more { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin-top: 12px; }
+.lh-bet-main .lh-sheet-btn:first-child { grid-column: span 1; }
+.lh-bet-more { margin-top: 6px; }
+.lh-bet-main .lh-sheet-btn, .lh-bet-more .lh-sheet-btn { flex-direction: row; min-height: 42px; gap: 6px; padding: 6px 8px; font-size: 0.8rem; }
+.lh-bet-more .lh-sheet-btn.lh-sheet-small { min-height: 36px; font-size: 0.74rem; background: #fff; }
+.lh-sheet-btn-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* ====================================================
+   Phone layout: one top bar (☰ · Filters + chips · ↻), loading look, pull to refresh,
+   chip menu, first-load cover (mobile.js / config.js)
+   ==================================================== */
+html.lh-app-on #lh-topbar { gap: 2px; padding: 0 2px; min-height: 52px; }
+html.lh-app-on #lh-topbar #lh-filter-chips {
+  flex: 1 1 auto; min-width: 0; margin: 0; padding: 8px 4px; display: flex; gap: 6px; overflow-x: auto;
+}
+.lh-topbar-refresh { flex: 0 0 auto; color: #0369a1; }
+html.lh-loading .lh-topbar-refresh svg { animation: cno-spin 0.9s linear infinite; }
+@keyframes cno-spin { to { transform: rotate(360deg); } }
+/* While CNO gets new results */
+html.lh-loading #lh-ev-cards { opacity: 0.45 !important; filter: blur(1.5px); pointer-events: none; transition: opacity 0.2s, filter 0.2s; }
+.lh-updating { display: none; }
+html.lh-loading .lh-updating {
+  display: block; position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 3;
+  background: #0f172a; color: #fff; font-size: 0.85rem; font-weight: 700; padding: 8px 16px; border-radius: 18px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25); pointer-events: none;
+}
+/* Pull to refresh */
+#lh-app-scroll { position: relative; }
+.lh-ptr {
+  position: absolute; left: 50%; top: 6px; margin-left: -18px; width: 36px; height: 36px; border-radius: 50%; z-index: 2;
+  display: flex; align-items: center; justify-content: center; background: #fff; color: #94a3b8;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18); transform: translateY(-44px); opacity: 0; pointer-events: none;
+}
+.lh-ptr.lh-armed { color: #0284c7; }
+/* Opened from a chip: the field flashes */
+.lh-flash { animation: lh-flash 1.6s ease-out; border-radius: 8px; }
+@keyframes lh-flash { 0%, 35% { background: #e0f2fe; box-shadow: 0 0 0 6px #e0f2fe; } 100% { background: transparent; box-shadow: 0 0 0 6px transparent; } }
+/* First-time tip in the filter sheet */
+.lh-tip { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0 2px; padding: 8px 4px 8px 10px; border-radius: 9px; background: #f0f9ff; border: 1px solid #bae6fd; color: #075985; font-size: 0.8rem; line-height: 1.4; }
+.lh-tip .lh-iconbtn { width: 28px; height: 28px; flex: 0 0 auto; color: #0369a1; }
+/* Long-press menu (chips, slip bar) */
+#lh-chipmenu {
+  position: fixed; z-index: 1000012; display: flex; flex-direction: column; min-width: 150px; overflow: hidden;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: none; -moz-text-size-adjust: none; text-size-adjust: none;
+}
+.lh-chipmenu-btn { border: none; border-bottom: 1px solid #f1f5f9; background: none; text-align: left; padding: 12px 14px; font-size: 0.92rem; font-weight: 600; color: #0f172a; cursor: pointer; }
+.lh-chipmenu-btn:last-child { border-bottom: none; }
+.lh-chipmenu-btn.lh-danger { color: #b91c1c; }
+.lh-chipmenu-btn:active { background: #f1f5f9; }
+.lh-chip { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* ☰ menu header: site and the page you're on */
+.lh-nav-brand-site { font-weight: 800; font-size: 1rem; color: #0f172a; }
+.lh-nav-brand-page { font-size: 0.78rem; font-weight: 600; color: #0369a1; margin-top: 1px; }
+/* First load in the phone layout: covered until the phone screen is ready */
+html.lh-booting body { visibility: hidden !important; }
+html.lh-booting::after {
+  content: "Loading…"; position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center;
+  background: #f8fafc; color: #64748b; font: 600 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Phone cards, roomier (sizes follow the phone's text size; full event names where they fit) */
+.lh-card { grid-template-columns: 46px minmax(0, 1fr) 32px; column-gap: 8px; padding: 10px 4px 10px 6px; border-radius: 12px; }
+#lh-ev-cards { gap: 8px !important; }
+.lh-card-ev { font-size: 0.82rem; }
+.lh-card-bet { font-size: 0.95rem; line-height: 1.3; }
+.lh-card-sub { font-size: 0.78rem; line-height: 1.35; margin-top: 2px; }
+.lh-card-game { color: #1e293b; }
+.lh-card-event { font-weight: 700; }
+.lh-card-when { font-size: 0.72rem; }
+.lh-card-when.lh-not-today { color: #a8969a; }
+.lh-card-price { font-size: 1.02rem; display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+.lh-card-nbooks {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 3px; box-sizing: border-box;
+  border: 1px solid #cbd5e1; border-radius: 9px; color: #94a3b8; font-size: 0.6rem; font-weight: 600; line-height: 1;
+}
+.lh-card-book { font-size: 0.78rem; }
+.lh-card-add { width: 32px; }
+.lh-card-add svg { width: 26px; height: 26px; }
+
+/* Phone slip: QR (small) and "Open at DK" on the right under the parlay odds; the bar's crossed-out odds */
+.lh-slip-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: 0 0 auto; }
+.lh-slip-acts { display: flex; align-items: center; gap: 18px; } /* room between QR and Open at: no wrong taps */
+html.lh-mobile .cno-slip-qr.lh-slip-qr {
+  display: inline-flex !important; align-items: center; justify-content: center; width: 30px; height: 28px; padding: 0; min-height: 0;
+  border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: #94a3b8; flex: 0 0 auto;
+}
+html.lh-mobile .cno-slip-qr.lh-slip-qr svg { width: 15px; height: 15px; }
+html.lh-mobile .cno-slip-bar .cno-slip-was { display: inline !important; font-size: 0.8em; color: #b6c0cc; margin-right: 4px; }
+html.lh-mobile .cno-slip-bar .cno-slip-was::after { border-top-color: #b6c0cc; }
+
+/* A line's odds at every book (slip legs priced with CNO's fair odds; phone bet sheet) */
+.cno-slip-mkt { min-width: 300px; max-width: 460px; }
+.cno-mkt-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.cno-mkt-table th { font-size: 11px; font-weight: 600; color: #64748b; padding: 3px 6px; border-bottom: 1px solid #e2e8f0; white-space: normal; line-height: 1.25; vertical-align: bottom; }
+.cno-mkt-table td { padding: 4px 6px; border-bottom: 1px solid #f1f5f9; white-space: nowrap; }
+.cno-mkt-table .cno-r { text-align: right; }
+.cno-mkt-label { font-weight: 700; color: #334155; }
+.cno-mkt-fair td { color: #0369a1; font-weight: 700; }
+.cno-mkt-bestrow td { font-weight: 700; color: #166534; border-bottom: 2px solid #e2e8f0; }
+.cno-mkt-own td { background: #f0f9ff; }
+.cno-mkt-own .cno-mkt-label::after { content: " (your book)"; font-weight: 500; color: #64748b; font-size: 10.5px; }
+td.cno-mkt-best { background: #dcfce7 !important; color: #166534; font-weight: 800; }
+td.cno-mkt-none { color: #cbd5e1; }
+.cno-mkt-liq { font-size: 10px; color: #94a3b8; font-weight: 500; line-height: 1.1; }
+.cno-mkt-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: #94a3b8; }
+.cno-mkt-more { border: 1px solid #e2e8f0; background: #fff; color: #0369a1; font-weight: 700; font-size: 12px; border-radius: 7px; padding: 4px 9px; cursor: pointer; }
+.cno-mkt-time { margin-left: auto; }
+
+/* Phone bet sheet: full event link, QR beside the book button, promo, Sharps line, odds at every book */
+.lh-bet-game { margin-top: 3px; }
+a.lh-bet-event { color: #0369a1 !important; font-weight: 700; text-decoration: none !important; }
+.lh-bet-headright { display: flex; align-items: center; gap: 16px; flex: 0 0 auto; } /* room between QR and the book: no wrong taps */
+.lh-bet-qr {
+  width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: #94a3b8; cursor: pointer;
+}
+.lh-bet-qr svg { width: 15px; height: 15px; }
+.lh-promo-row { gap: 6px; }
+.lh-promo-sel { flex: 0 0 auto !important; width: auto !important; padding-right: 4px !important; font-weight: 600 !important; font-size: 15px !important; }
+.lh-promo-row .lh-clearable { flex: 1 1 auto; }
+.lh-promo-row .lh-clearable[hidden] { display: none; }
+.lh-sharps { margin-top: 8px; border: 1px solid #ccfbf1; background: #f0fdfa; border-radius: 9px; }
+.lh-sharps-line { display: flex; align-items: center; gap: 8px; width: 100%; border: none; background: none; text-align: left; padding: 8px 10px; font-size: 0.8rem; color: #134e4a; cursor: pointer; }
+.lh-sharps-text { flex: 1 1 auto; min-width: 0; line-height: 1.35; }
+.lh-sharps-name { font-weight: 700; }
+.lh-sharps-refresh { flex: 0 0 auto; color: #0f766e; display: inline-flex; padding: 4px; }
+.lh-sharps-refresh.cno-spin svg { animation: cno-spin 0.9s linear infinite; }
+.lh-sharps-detail { padding: 0 10px 8px; }
+.lh-pos-text { color: #047857; font-weight: 800; }
+.lh-neg-text { color: #b91c1c; font-weight: 800; }
+.lh-bet-mkt { margin-top: 4px; overflow-x: auto; }
+.lh-bet-mkt .cno-mkt-table { font-size: 0.8rem; }
+/* Slip promo choice (phone) */
+.cno-slip-promo { display: inline-flex; align-items: center; gap: 6px; }
+.cno-slip-promo-sel { font-size: 13px; padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #0f172a; font-weight: 600; }
+.lh-card-event.lh-wrap { white-space: normal; }
+.lh-bet-when { display: block; margin-top: 1px; }
+.lh-bet-sheet > .lh-pair { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.5fr); }
+.lh-promo-sel { max-width: 62%; font-size: 14px !important; padding-left: 8px !important; }
+.lh-promo-row .lh-clearable { min-width: 64px; }
+
+/* The QR popup opens above everything else (the phone bet sheet, the slip, Calc) */
+#cno-qr-overlay { z-index: 1000020 !important; }
+
+/* Slip, free bet: the EV tile's name fits its width */
+.cno-slip-tiles .cno-sharp-tile { container-type: inline-size; }
+.cno-fbc-long, .cno-fbc-mid { display: none; }
+@container (min-width: 105px) { .cno-fbc-mid { display: inline; } .cno-fbc-short { display: none; } }
+@container (min-width: 140px) { .cno-fbc-long { display: inline; } .cno-fbc-mid { display: none; } }
+
+/* Phone: picking a sportsbook / league / sport from its chip */
+#lh-chipmenu.lh-chippicker { max-height: 60vh; overflow-y: auto; min-width: 210px; }
+.lh-chipmenu-head { padding: 8px 14px 4px; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #94a3b8; }
+.lh-chipmenu-btn.lh-on { color: #0369a1; background: #f0f9ff; }
+.lh-chipmenu-btn.lh-on::after { content: " ✓"; }
+
+/* Phone tweaks: event name plain black; minimized slip shorter; liquidity beside the book chip;
+   the bet sheet's book button deep blue and bigger */
+.lh-card-event { font-weight: 400; color: #0f172a; }
+html.lh-app-on #lh-app { top: 0 !important; bottom: 0 !important; height: auto !important; }
+html.lh-mobile .cno-slip-box { padding-bottom: 0; }
+html.lh-mobile .cno-slip-box:not(.cno-open) .cno-slip-bar { height: 46px; }
+html.lh-mobile .cno-slip-box:not(.cno-open) .cno-slip-body { display: none; }
+#lh-app-scroll { padding-bottom: 70px; }
+.lh-card-bookrow { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 3px; }
+.lh-card-bookrow .lh-card-book { margin-top: 0; }
+.lh-card-bookrow .lh-card-liq { margin-top: 0; }
+.lh-bet-open {
+  background: #0284c7 !important; border-color: #0284c7 !important; color: #fff !important;
+  padding: 9px 14px; font-size: 0.95rem; border-radius: 10px;
+}
+.lh-bet-open svg { width: 16px; height: 16px; }
+.lh-bet-qr { width: 36px; height: 36px; }
+
+/* Phone layout: pages without a phone screen get a slim ☰ bar instead of CNO's menu row (mobile.js) */
+html.lh-mobile.lh-plain-page nav:has(> ul.menu) { display: none !important; }
+html.lh-mobile.lh-plain-page body { padding-top: 50px !important; }
+#lh-plainbar { display: none; }
+html.lh-mobile.lh-plain-page #lh-plainbar {
+  position: fixed; left: 0; top: 0; z-index: 999970; display: flex; align-items: center; gap: 6px;
+  height: 48px; padding: 0 10px 0 4px; box-sizing: border-box; transform-origin: 0 0;
+  background: #fff; border-bottom: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: none; -moz-text-size-adjust: none; text-size-adjust: none;
+}
+/* crazyninjamike.com pages (Devigger, Hedge Calculator...): their link row is replaced by the ☰ bar */
+html.lh-mobile.lh-cnm #HyperLinkArbCalculator, html.lh-mobile.lh-cnm #HyperLinkDevigger,
+html.lh-mobile.lh-cnm #HyperLinkComboBreaker, html.lh-mobile.lh-cnm #HyperLinkUpByXPromo,
+html.lh-mobile.lh-cnm #HyperLinkCNMSignup, html.lh-mobile.lh-cnm #HyperLinkCNMSignup + br { display: none !important; }
+
+/* Phone layout: Arbitrage / Low Hold cards and calc sheet (mobile-hedge.js) */
+.lh-card.lh-hcard { grid-template-columns: 52px minmax(0, 1fr); padding-right: 10px; }
+.lh-hcard-metric { text-align: center; align-self: center; }
+.lh-hcard-metric2 { font-size: 0.64rem; color: #64748b; font-weight: 600; margin-top: 2px; white-space: nowrap; }
+.lh-hcard .lh-hcard-mkt { margin-top: 0; font-weight: 600; color: #334155; }
+.lh-hleg { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.9rem; color: #0f172a; }
+.lh-hleg-name { flex: 1 1 auto; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lh-hleg .lh-card-book { margin-top: 0; }
+.lh-hleg .lh-card-liq { margin-top: 0; }
+.lh-hleg-odds { font-weight: 800; min-width: 48px; text-align: right; }
+.lh-chip.lh-chip-fixed { border-color: #7dd3fc; color: #0369a1; }
+.lh-chipmenu-done { display: block; width: calc(100% - 12px); margin: 6px; padding: 9px; border: none; border-radius: 9px; background: #0284c7; color: #fff; font-weight: 800; font-size: 0.9rem; position: sticky; bottom: 6px; }
+.lh-hedge-total { margin-top: 12px; max-width: 180px; }
+.lh-hside { border: 1px solid #e2e8f0; border-radius: 12px; padding: 9px 10px; margin-top: 10px; }
+.lh-hside-head { display: flex; align-items: center; gap: 8px; }
+.lh-hside-name { flex: 1 1 auto; min-width: 0; font-weight: 800; font-size: 0.95rem; color: #0f172a; overflow-wrap: anywhere; }
+.lh-hside-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.lh-hside-fields.lh-has-pct { grid-template-columns: 1fr 0.8fr 1fr; }
+.lh-hside-fields .lh-field { margin: 0; }
+.lh-hside-pay { font-size: 0.72rem; color: #64748b; margin-top: 4px; min-height: 0.9rem; }
+.lh-bet-tiles.lh-hedge-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.lh-hedge-totalrow { display: flex; align-items: flex-end; gap: 10px; margin-top: 12px; }
+.lh-hedge-totalrow .lh-hedge-total { margin: 0; flex: 0 1 160px; }
+.lh-hedge-both {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid #0284c7; background: #fff; color: #0369a1; font-weight: 800; font-size: 0.86rem; white-space: nowrap;
+}
+.lh-hedge-both svg { width: 14px; height: 14px; }
+.lh-hedge-both:active { background: #e0f2fe; }
+#lh-hedge-note { margin: 4px 2px 2px; padding: 7px 9px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 0.76rem; line-height: 1.35; }
+.cno-mkt-hedge-tag { font-size: 0.62rem; font-weight: 600; color: #64748b; white-space: nowrap; line-height: 1.1; }
+.cno-calc-dual-qr .cno-calc-open-both { margin-left: 8px; }
+.cno-mkt-hedge td { background: #f0f9ff; }
+.cno-mkt-hedge .cno-mkt-label::after { content: " (your hedge book)"; font-weight: 500; color: #64748b; font-size: 10.5px; }
+.lh-chipmenu-note { font-size: 0.72rem; color: #64748b; padding: 4px 10px 2px; line-height: 1.3; }
+.lh-hedge-bothrow { display: flex; justify-content: flex-end; margin-top: 10px; }
+
+/* Phone layout: Free Bet / Odds Boost (mobile-hedge.js). CNO's own calc does the math out of sight. */
+html.lh-mobile.lh-promo-page [id$="PanelPopupCalc"], html.lh-mobile.lh-promo-page .modalBackground { opacity: 0 !important; pointer-events: none !important; }
+html.lh-mobile.lh-promo-page [id$="PanelPopupCalc"] * { pointer-events: none !important; }
+.lh-odds-was { margin-right: 4px; font-size: 0.72rem; font-weight: 600; color: #94a3b8; }
+.lh-scard .lh-card-odds { float: right; }
+.lh-hside-tag { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: #ecfdf5; color: #047857; font-size: 0.68rem; font-weight: 700; vertical-align: 2px; }
+.lh-chip.lh-chip-boost { background: #e0f2fe; border-color: #0284c7; color: #0369a1; font-weight: 800; }
+.lh-boostpick { padding: 8px; min-width: 250px; }
+.lh-boostpick .lh-seg { margin: 2px 0 8px; }
+.lh-boostpick .lh-field { margin: 0 0 4px; }
+.lh-boostpick .lh-link { border: none; background: none; padding: 0; color: #0369a1; font-weight: 700; font-size: inherit; }
+.cno-slip-promo-tag { letter-spacing: 0.03em; white-space: nowrap; }
+
+.lh-boost-pills { display: flex; align-items: center; gap: 5px; margin: 2px 0 8px; }
+.lh-boost-pill { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 4px 11px; font-size: 0.8rem; font-weight: 800; }
+.lh-boost-pill.lh-on { background: #0284c7; border-color: #0284c7; color: #fff; }
+.lh-boost-typename { margin-left: 4px; font-size: 0.74rem; color: #64748b; white-space: nowrap; }
+.lh-boostpick { min-width: 0; width: 240px; }
+/* Odds Boost cards: the listed odds crossed out diagonally, like the bet slip's */
+.lh-odds-was { position: relative; display: inline-block; text-decoration: none; }
+.lh-odds-was::after { content: ""; position: absolute; left: -2px; right: -2px; top: 50%; border-top: 1.5px solid #94a3b8; transform: rotate(-20deg); }
+.lh-mkt-label { display: flex; align-items: baseline; gap: 8px; }
+.lh-mkt-game { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 0.8rem; font-weight: 700; color: #0369a1; text-decoration: none; white-space: nowrap; }
+
+/* Phone layout: Game Odds (mobile-game.js) */
+.lh-game-day { font-size: 0.74rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; margin: 10px 2px 2px; }
+a.lh-card.lh-game-card { display: block; text-decoration: none; color: inherit; padding: 11px 12px; }
+.lh-game-cardtop { display: flex; align-items: baseline; gap: 8px; }
+.lh-game-name { flex: 1 1 auto; min-width: 0; font-weight: 700; font-size: 0.95rem; color: #0f172a; }
+.lh-game-head { padding: 6px 4px 4px; }
+.lh-game-title { font-weight: 800; font-size: 1.02rem; color: #0f172a; }
+.lh-game-rotate { font-size: 0.72rem; color: #94a3b8; margin: 2px 4px 6px; }
+.lh-card.lh-gline { display: block; padding: 9px 12px; }
+.lh-gline-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 3px 12px; align-items: center; }
+.lh-gline-h { font-size: 0.66rem; color: #94a3b8; font-weight: 700; text-align: right; }
+.lh-gline-name { font-weight: 700; font-size: 0.9rem; color: #0f172a; overflow-wrap: anywhere; }
+.lh-gline-fair { text-align: right; font-size: 0.85rem; color: #475569; }
+.lh-gline-best { text-align: right; font-weight: 800; font-size: 0.9rem; color: #15803d; white-space: nowrap; display: flex; align-items: center; gap: 5px; justify-content: flex-end; }
+.lh-gline-best .lh-card-book { margin-top: 0; font-size: 0.7rem; }
+.lh-gline-ev { margin-top: 6px; display: inline-block; font-size: 0.72rem; font-weight: 800; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 999px; padding: 1px 8px; }
+.lh-game-target { box-shadow: 0 0 0 2px #0284c7 !important; }
+.lh-gline-table .lh-gline-price { cursor: pointer; }
+.lh-gline-evp { font-size: 0.62rem; font-weight: 600; color: #94a3b8; line-height: 1.1; }
+.lh-gline-evp.lh-pos-text { color: #047857; }
+.lh-gline-sharp td { color: #0369a1; }
+.lh-gline-note { font-size: 0.72rem; color: #64748b; margin-top: 8px; }
+.lh-game-picker { max-height: 60vh; display: flex; flex-direction: column; }
+.lh-game-picker .lh-picker-list { overflow-y: auto; }
+.lh-picker-search { margin: 4px 6px 6px; width: auto; }
+/* Landscape: the full table */
+.lh-gtable-wrap { overflow: auto; max-height: calc(100vh - 110px); border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.lh-gtable { border-collapse: separate; border-spacing: 0; font-size: 0.8rem; white-space: nowrap; }
+.lh-gtable th, .lh-gtable td { padding: 5px 7px; text-align: right; border-bottom: 1px solid #f1f5f9; }
+.lh-gtable thead th { position: sticky; top: 0; z-index: 2; background: #f8fafc; color: #475569; font-size: 0.72rem; }
+.lh-gtable .lh-gt-name { position: sticky; left: 0; z-index: 1; background: #fff; text-align: left; font-weight: 700; max-width: 170px; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid #e2e8f0; }
+.lh-gtable thead .lh-gt-name { z-index: 3; background: #f8fafc; }
+.lh-gtable .lh-gt-alt td { background: #fbfdff; }
+.lh-gtable .lh-gt-alt .lh-gt-name { background: #fbfdff; }
+.lh-gtable .lh-gt-lineend td { border-bottom: 1px solid #e2e8f0; }
+.lh-gtable .lh-gt-fair { color: #64748b; }
+.lh-gtable td.lh-gt-ev { background: #ecfdf5 !important; }
+.lh-gtable td.lh-gt-best { font-weight: 800; color: #15803d; }
+html.lh-game-land #lh-app-scroll { padding-bottom: 12px; }
+.lh-gline-only { margin-top: 8px; padding: 6px 9px; border-radius: 8px; background: #f1f5f9; color: #475569; font-size: 0.76rem; }
+/* Game Odds: first-visit "turn your phone sideways" tip */
+#lh-rotate-tip { position: fixed; z-index: 1000008; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.55); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.lh-rotate-box { width: min(300px, 84%); background: #fff; border-radius: 16px; padding: 22px 20px 16px; text-align: center; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.3); }
+.lh-rotate-phone { color: #0284c7; display: inline-block; animation: lh-rotate 2.4s ease-in-out infinite; transform-origin: 50% 50%; }
+@keyframes lh-rotate { 0%, 20% { transform: rotate(0deg); } 45%, 75% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
+.lh-rotate-title { font-weight: 800; font-size: 1.05rem; color: #0f172a; margin-top: 10px; }
+.lh-rotate-text { font-size: 0.86rem; color: #475569; margin-top: 4px; line-height: 1.4; }
+.lh-rotate-ok { margin-top: 14px; width: 100%; padding: 10px; border: none; border-radius: 10px; background: #0284c7; color: #fff; font-weight: 800; font-size: 0.95rem; }
+
+/* Game odds (portrait): number of shown books pricing each side */
+.lh-gline-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; margin-right: -6px; justify-self: end; border-radius: 999px; border: 1px solid #cbd5e1; color: #94a3b8; font-size: 0.6rem; font-weight: 600; line-height: 1; box-sizing: border-box; opacity: 0.85; }
+
+/* Hedge/promo pages: CNO needs a field filled in before it shows results */
+.lh-hedge-err { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.lh-hedge-err-btn { border: 0; border-radius: 999px; background: #0284c7; color: #fff; font-weight: 700; font-size: 0.9rem; padding: 9px 20px; cursor: pointer; }
+
+/* Game Odds list: event / team search box under its chip */
+.lh-event-search { width: min(320px, calc(100vw - 16px)); }
+.lh-event-search .lh-picker-search { width: 100%; box-sizing: border-box; }
+.lh-event-search-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.lh-event-search-row .lh-event-clear { width: auto; }
+.lh-event-search-row .lh-event-clear:disabled { opacity: 0.4; }
+.lh-event-go { border: 0; border-radius: 999px; background: #0284c7; color: #fff; font-weight: 700; font-size: 0.85rem; padding: 7px 18px; cursor: pointer; }
+
+/* Markets (phone): one list of market names with a quick search */
+.lh-mkts-top { position: sticky; top: -4px; z-index: 2; background: #f8fafc; padding: 2px 0 8px; display: flex; align-items: center; gap: 8px; }
+.lh-mkts-search { flex: 1 1 auto; min-width: 0; box-sizing: border-box; }
+.lh-mkts-count { flex: 0 0 auto; font-size: 0.72rem; color: #94a3b8; white-space: nowrap; }
+.lh-card.lh-mkts-list { display: block; padding: 0 12px; }
+.lh-mkts-item { padding: 10px 0; font-size: 0.9rem; color: #0f172a; border-bottom: 1px solid #f1f5f9; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.lh-mkts-item:last-child { border-bottom: 0; }
+.lh-mkts-item[hidden], .lh-mkts-list[hidden], .lh-cards-empty[hidden] { display: none; }
+
+/* Open bet slip (phone): "Open at DK" in the solid blue style */
+html.lh-mobile a.cno-slip-action.lh-slip-open { background: #0284c7 !important; border-color: #0284c7 !important; color: #fff !important; }
+html.lh-mobile a.cno-slip-action.lh-slip-open svg { stroke: currentColor; color: #fff; }
+html.lh-mobile a.cno-slip-action.lh-slip-open:active { background: #0369a1 !important; }
+/* Odds at every book: full book names on the phone when they fit, codes otherwise (and on desktop) */
+.cno-mkt-full { display: none; }
+html.lh-mobile .cno-mkt-table:not(.cno-mkt-codes) .cno-mkt-full { display: inline; }
+html.lh-mobile .cno-mkt-table:not(.cno-mkt-codes) .cno-mkt-code { display: none; }
+/* Phone calc popup: the Sharps EV% a bit bigger */
+.lh-sharps-ev { font-size: 0.95rem; font-weight: 800; }
+/* Phone filter sheet: a hidden checkbox row stays hidden */
+.lh-check[hidden] { display: none; }
+html.lh-mobile .cno-mkt-table:not(.cno-mkt-codes) .cno-mkt-own .cno-mkt-label::after, html.lh-mobile .cno-mkt-table:not(.cno-mkt-codes) .cno-mkt-hedge .cno-mkt-label::after { display: block; line-height: 1.1; }
+
+/* Phone top bar, two rows: ☰ · page name · ↻, then Filters + chips on a lighter strip */
+html.lh-app-on #lh-topbar { flex-direction: column; align-items: stretch; gap: 0; padding: 0; padding-top: env(safe-area-inset-top); min-height: 0; height: auto; }
+.lh-topbar-row { display: flex; align-items: center; gap: 2px; height: 46px; padding: 0 2px; }
+.lh-topbar-name { flex: 1 1 auto; min-width: 0; text-align: left; border: 0; background: none; padding: 6px 4px; font: inherit; font-weight: 800; font-size: 1.05rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+html.lh-app-on #lh-topbar #lh-filter-chips { flex: 0 0 auto; margin: 0; padding: 6px 8px 7px; background: #f1f5f9; border-top: 1px solid #e2e8f0; display: flex; gap: 6px; overflow-x: auto; }
+html.lh-game-land .lh-topbar-row { height: 38px; }
+html.lh-game-land #lh-topbar #lh-filter-chips { padding: 4px 8px 5px; }
+
+/* Hedge sheet: wager above what the exchange has at this price */
+.lh-hside-liq { margin-top: 4px; font-size: 0.72rem; color: #b45309; line-height: 1.3; }
+.lh-hside-liq[hidden] { display: none; }
+
+/* Phone bet sheet: CNO and your sharps side by side, then Kelly and bet size */
+.lh-evcmp { margin-top: 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+.lh-evcmp-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid #f1f5f9; }
+.lh-evcmp-row:first-child { border-top: 0; }
+.lh-evcmp-head { padding: 6px 10px; font-size: 0.7rem; color: #64748b; font-weight: 600; }
+.lh-evcmp-name { font-weight: 700; font-size: 0.88rem; color: #0f172a; display: flex; align-items: center; gap: 4px; }
+.lh-evcmp-sub { font-size: 0.7rem; color: #64748b; line-height: 1.25; overflow-wrap: anywhere; }
+.lh-evcmp-num { text-align: right; font-weight: 700; font-size: 0.95rem; color: #0f172a; white-space: nowrap; }
+.lh-evcmp-head .lh-evcmp-num { font-weight: 600; font-size: 0.7rem; color: #64748b; }
+.lh-evcmp-ev { font-weight: 800; font-size: 1rem; }
+.lh-evcmp-sharp { background: #f0fdfa; cursor: pointer; }
+.lh-evcmp-sharp .lh-sharps-refresh { border: 0; background: none; color: #0f766e; padding: 0; margin-left: 2px; min-width: 32px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; }
+.lh-evcmp + .lh-sharps-detail { padding: 6px 2px 0; }
+.lh-evcmp-warn { margin-top: 6px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 7px 10px; font-size: 0.78rem; color: #92400e; }
+.lh-evcmp-warn[hidden] { display: none; }
+.lh-bet-tiles.lh-bet-tiles-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lh-bet-tiles-2 .lh-bet-tile-value { display: flex; align-items: center; gap: 4px; }
+.lh-betsize-eye { border: 0; background: none; color: #64748b; padding: 0; min-width: 32px; min-height: 28px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.lh-betsize-eye[hidden] { display: none; }
+.lh-betsize-eye svg { width: 16px; height: 16px; }
+
+/* First time on the default sharp books (phone sheet and desktop Sharp FV popup) */
+.cno-defsharps { margin: 8px 0; background: #fff; border: 1px solid #bae6fd; border-radius: 10px; padding: 10px 12px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.cno-defsharps-title { font-weight: 800; font-size: 0.88rem; color: #0f172a; }
+.cno-defsharps-text { font-size: 0.8rem; color: #475569; line-height: 1.4; margin-top: 3px; }
+.cno-defsharps-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.cno-defsharps-go, .cno-defsharps-keep { border-radius: 999px; padding: 8px 14px; font-weight: 700; font-size: 0.8rem; cursor: pointer; min-height: 36px; }
+.cno-defsharps-go { background: #0284c7; color: #fff; border: 0; }
+.cno-defsharps-keep { background: #fff; color: #334155; border: 1px solid #e2e8f0; }
+
+/* Phone: how old the results are */
+#lh-stale { display: flex; align-items: center; gap: 8px; margin: 2px 2px 4px; font-size: 0.7rem; color: #64748b; }
+#lh-stale .lh-stale-text { flex: 1 1 auto; }
+#lh-stale .lh-stale-btn { display: none; }
+#lh-stale.lh-stale-old { margin: 6px 0; padding: 8px 10px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; color: #92400e; font-size: 0.8rem; }
+#lh-stale.lh-stale-old .lh-stale-btn { display: inline-flex; align-items: center; border: 0; border-radius: 999px; background: #0284c7; color: #fff; font-weight: 700; font-size: 0.78rem; padding: 0 14px; min-height: 36px; cursor: pointer; }
+
+/* Bet slip: odds more than 3 minutes old */
+.cno-slip-stale { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 6px 10px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; color: #92400e; font-size: 12px; }
+.cno-slip-stale-text { flex: 1 1 auto; }
+.cno-slip-stale-btn { border: 0; border-radius: 999px; background: #0284c7; color: #fff; font-weight: 700; font-size: 12px; padding: 4px 12px; cursor: pointer; }
+html.lh-mobile .cno-slip-stale-btn { min-height: 36px; padding: 0 14px; }
+.cno-slip-badge-tap { cursor: help; }
+
+/* Phone: first-visit tour and the Tips sheet */
+#lh-tour { position: fixed; z-index: 1000009; display: flex; align-items: flex-end; justify-content: center; background: rgba(15, 23, 42, 0.25); padding: 0 10px calc(84px + env(safe-area-inset-bottom)); box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.lh-tour-box { width: 100%; max-width: 420px; background: #0f172a; color: #fff; border-radius: 14px; padding: 14px 16px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.35); }
+.lh-tour-title { font-weight: 800; font-size: 1rem; margin-bottom: 6px; }
+.lh-tour-line { display: flex; gap: 10px; align-items: baseline; font-size: 0.88rem; line-height: 1.4; padding: 3px 0; }
+.lh-tour-key { flex: 0 0 38px; text-align: center; font-size: 0.72rem; font-weight: 800; color: #7dd3fc; text-transform: uppercase; }
+.lh-tour-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.lh-tour-step { flex: 1 1 auto; font-size: 0.75rem; color: #cbd5e1; }
+.lh-tour-skip { border: 0; background: none; color: #cbd5e1; font-weight: 700; font-size: 0.85rem; min-height: 40px; padding: 0 10px; }
+.lh-tour-next { border: 0; border-radius: 999px; background: #fff; color: #0f172a; font-weight: 800; font-size: 0.88rem; min-height: 40px; padding: 0 18px; }
+.lh-tips-title { font-weight: 800; font-size: 1.05rem; color: #0f172a; margin: 0 2px 6px; }
+.lh-tips-group { font-size: 0.72rem; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; margin: 12px 2px 2px; }
+#lh-tips .lh-tour-line { color: #0f172a; }
+#lh-tips .lh-tour-key { color: #0369a1; }
+.lh-tips-again { margin: 16px 0 4px; width: 100%; min-height: 44px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; color: #0369a1; font-weight: 800; font-size: 0.9rem; }
+.lh-nav-foot { margin: 14px 4px 6px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: 0.75rem; color: #64748b; line-height: 1.5; }
+.lh-nav-foot-btn { border: 0; background: none; padding: 6px 0; color: #0369a1; font-weight: 700; font-size: 0.75rem; text-align: left; min-height: 32px; }
+.lh-card-more { flex: 0 0 auto; width: 36px; height: 36px; margin-left: 2px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; color: #475569; font-weight: 800; font-size: 1.1rem; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+
+/* Phone: bigger touch areas (about 44px) without changing how the small buttons look */
+html.lh-mobile .lh-card-add, html.lh-mobile .lh-iconbtn, html.lh-mobile .cno-slip-icon-btn,
+html.lh-mobile .cno-slip-qr.lh-slip-qr, html.lh-mobile .lh-betsize-eye, html.lh-mobile .lh-evcmp-sharp .lh-sharps-refresh,
+html.lh-mobile .lh-card-more { position: relative; }
+html.lh-mobile .lh-card-add::after, html.lh-mobile .cno-slip-icon-btn::after, html.lh-mobile .lh-betsize-eye::after,
+html.lh-mobile .lh-evcmp-sharp .lh-sharps-refresh::after { content: ''; position: absolute; inset: -8px; }
+html.lh-mobile .lh-iconbtn::after, html.lh-mobile .lh-card-more::after { content: ''; position: absolute; inset: -4px; }
+html.lh-mobile .cno-slip-qr.lh-slip-qr::after { content: ''; position: absolute; inset: -8px -7px; }
+html.lh-mobile .lh-chip { min-height: 36px; }
+
+/* Game Odds sideways: no page-name row; ☰ and ↻ sit in the chip row */
+.lh-land-only { display: none !important; }
+html.lh-game-land .lh-land-only { display: inline-flex !important; flex: 0 0 auto; }
+html.lh-game-land #lh-topbar .lh-topbar-row { display: none; }
+html.lh-game-land #lh-topbar #lh-filter-chips { border-top: 0; align-items: center; }
+html.lh-game-land .lh-land-refresh { color: #0369a1; margin-left: auto; }

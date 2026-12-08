@@ -107,6 +107,58 @@ function cnoCalcPopupDate(popupDate) {
   return /\d{1,2}:\d{2}/.test(text) ? text : '';
 }
 
+// ----------------------------------------------------
+// Risk Free Bet / Bet & Get / Win & Get: the Devigger's Final Odds carry the promo
+//   Bet & Get:  "#=<odds>;n=.70x"  (a reward worth 70% of the stake, win or lose)
+//   Risk Free:  "#=<odds>;r=.70x"  (a refund worth 70% of the stake if it loses)
+//   Win & Get:  "#=<odds>;n=.35x"  (the reward times the fair chance of winning: +100 fair
+//               with a 70% reward is .5 x .7 = .35)
+// The .70 is the reward per $1 staked times what the reward is worth (Free Bet 70%, Site
+// Credit 100%, or your own rate).
+// ----------------------------------------------------
+function cnoPromoReturnFrac() {
+  const num = (t) => parseFloat(String(t || '').replace(/[^0-9.]/g, ''));
+  // From the calc: Reward "$1,000 (70%)" for its Wager
+  const rw = document.getElementById('PopupCalc_EVTab_Reward');
+  const wIn = document.querySelector('[id$="TextBoxPopupCalc_EVTab_Wager"]');
+  const m = rw && rw.textContent.match(/\$\s*([\d,.]+)\s*\(\s*([\d.]+)\s*%\s*\)/);
+  const w = wIn ? num(wIn.value) : NaN;
+  if (m && w > 0) return num(m[1]) / w * parseFloat(m[2]) / 100;
+  // From the filters
+  const rt = ((document.querySelector('[id$="FilterReward_TextBoxReward"]') || {}).value || '').trim();
+  const wt = num((document.querySelector('[id$="FilterReward_TextBoxWager"]') || {}).value);
+  let per = NaN;
+  if (/%/.test(rt)) per = num(rt) / 100;
+  else if (num(rt) > 0 && wt > 0) per = num(rt) / wt;
+  const radio = document.querySelector('input[type="radio"][id*="RadioButtonListFreeCreditConversionRate"]:checked');
+  let conv = 0.7;
+  if (radio && /_1$/.test(radio.id)) conv = 1;
+  else if (radio && /_2$/.test(radio.id)) {
+    const c = num((document.querySelector('[id$="TextBoxFreeCreditConversionRate"]') || {}).value);
+    if (c > 0) conv = c > 1 ? c / 100 : c;
+  }
+  return per > 0 ? per * conv : NaN;
+}
+// fairPct: the bet's fair chance of winning (0-1), for Win & Get
+function cnoPromoFinalOdds(finalOdds, fairPct) {
+  const page = (window.location.pathname.match(/\/(risk-free-bet|bet-and-get|win-and-get)\.aspx$/i) || [])[1];
+  if (!page || !finalOdds) return finalOdds;
+  const frac = cnoPromoReturnFrac();
+  if (!(frac > 0)) return finalOdds;
+  const x = frac.toFixed(2).replace(/^0(?=\.)/, '');
+  const odds = String(finalOdds).replace('+', '');
+  if (/bet-and-get/i.test(page)) return `#=${odds};n=${x}x`;
+  if (/risk-free/i.test(page)) return `#=${odds};r=${x}x`;
+  // Win & Get: the reward comes only when the bet wins, so it's part of the win: each $1 staked returns
+  // its decimal odds plus the reward's value (frac), e.g. +100 with a 100% reward kept at 70% -> 2.70 -> +170.
+  // Same EV as before, and the Devigger's Kelly and FB% now see that it's paid only on a win.
+  const d = americanToDecimal(odds);
+  if (!d) return finalOdds;
+  const nd = d + frac;
+  const a = nd >= 2 ? Math.round((nd - 1) * 100) : -Math.round(100 / (nd - 1));
+  return a > 0 ? `+${a}` : String(a);
+}
+
 function updateDeviggerLink(popup) {
   const activeTab = popup.querySelector('.ajax__tab_panel[style*="visible"], .ajax__tab_panel[style*="block"]') || popup;
 
@@ -168,6 +220,16 @@ function updateDeviggerLink(popup) {
 
   if (!fairOdds || !finalOdds) return;
 
+  // Odds Boost page, Odds Surge or Full Wager Boost: the popup's Boost box holds "+50" or "25", which
+  // the Devigger would read as a profit boost. CNO's own boosted odds go in Final Odds instead.
+  const boostType = window.location.pathname.toLowerCase().includes('odds-boost.aspx')
+    ? document.querySelector('input[name$="RadioButtonListOddsBoostType"]:checked') : null;
+  if (boostType && (boostType.value === 'surge' || boostType.value === 'full')) {
+    const bEl = document.getElementById('SpanPopupCalc_EVTab_BoostedOdds') || document.getElementById('SpanPopupCalc_HedgeTab_Primary_BoostedOdds') || document.getElementById('SpanPopupCalc_BoostedOdds');
+    const bOdds = bEl ? extractAmericanOdds(bEl.textContent) : null;
+    if (bOdds) { finalOdds = bOdds.replace('+', ''); boostVal = ''; }
+  }
+
   // Positive EV page: a profit boost typed into the popup's "Add profit boost" box (filter-ui.js)
   if (!boostVal && typeof cnoCalcBoostPct === 'function') {
     const extra = cnoCalcBoostPct(popup);
@@ -180,7 +242,7 @@ function updateDeviggerLink(popup) {
   };
   const legOdds = cnoBuildDeviggerLegOdds(fairOdds, popupText('EventName'), popupText('_Market'), popupText('BetName'), popupText('SportLeague'));
 
-  let deviggerUrl = `http://crazyninjamike.com/Public/sportsbooks/sportsbook_devigger.aspx?autofill=1&LegOdds=${encodeURIComponent(legOdds)}&FinalOdds=${encodeURIComponent(finalOdds)}`;
+  let deviggerUrl = `http://crazyninjamike.com/Public/sportsbooks/sportsbook_devigger.aspx?autofill=1&LegOdds=${encodeURIComponent(legOdds)}&FinalOdds=${encodeURIComponent(cnoPromoFinalOdds(finalOdds, hitPct > 0 && hitPct < 1 ? hitPct : (americanToDecimal(fairOdds) ? 1 / americanToDecimal(fairOdds) : NaN)))}`;
   if (boostVal) {
     deviggerUrl += `&Boost_Bool=1&Boost_Text=${encodeURIComponent(boostVal)}&Boost_Type=0`;
   }
@@ -359,7 +421,7 @@ function injectModalBadges() {
 
 function extractAmericanOdds(text) {
   if (!text) return null;
-  const match = text.match(/([+-]\d{3,5})/);
+  const match = text.match(/([+-]\d{3,6})(?![\d.])/);
   return match ? match[1] : null;
 }
 
@@ -647,12 +709,12 @@ function processUpdateBannerAlert() {
         <img src="${iconUrl}" width="16" height="16" alt="CNO Helper" style="vertical-align: middle; flex-shrink: 0;" />
         <span>
           <strong>CNO's Little Helper Update Available!</strong> 
-          Version <strong>v${data.latestVersion}</strong> is available (Installed: v${currentVersion}).
+          Version <strong>v${escapeHtmlForAp(data.latestVersion)}</strong> is available (Installed: v${escapeHtmlForAp(currentVersion)}).
         </span>
       </div>
       <div style="display: flex; align-items: center; gap: 12px; flex-shrink: 0;">
         <a href="#" id="cno-install-instructions-link" style="color: #0369a1; font-weight: 600; font-size: 0.82rem; text-decoration: underline;">Instructions to install</a>
-        <a href="${releaseUrl}" target="_blank" style="background: #0284c7; color: #ffffff; padding: 4px 10px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 0.82rem;">Download Update ↗</a>
+        <a href="${escapeHtmlForAp(/^https:\/\//i.test(releaseUrl) ? releaseUrl : 'https://github.com/EVsLittleHelper/CNOsLittleHelper/releases/latest')}" target="_blank" rel="noopener" style="background: #0284c7; color: #ffffff; padding: 4px 10px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 0.82rem;">Download Update ↗</a>
         <button id="cno-dismiss-update-btn" style="background: none; border: none; font-size: 1.1rem; color: #64748b; cursor: pointer; padding: 0 4px;" title="Dismiss for session">✕</button>
       </div>
     `;
@@ -1507,6 +1569,16 @@ function processGameFilterLayout() {
 // The site's own elements are moved, not copied (the Last Updated box keeps refreshing itself).
 // ====================================================
 
+// Positive EV is "Positive EV/Parlay Builder": its page heading and the browser tab's title
+const CNO_PEV_TITLE = 'Positive EV/Parlay Builder';
+function processPevTitle() {
+  if (!/\/site\/tools\/positive-ev\.aspx$/i.test(location.pathname)) return;
+  const h1 = document.querySelector('layout-body-main-right > h1');
+  if (h1 && h1.textContent.trim() !== CNO_PEV_TITLE) h1.textContent = CNO_PEV_TITLE;
+  const t = `${CNO_PEV_TITLE} - CrazyNinjaOdds`;
+  if (document.title !== t) document.title = t;
+}
+
 function processPageHeaderLayout() {
   if (typeof userSettings === 'undefined' || !userSettings.enableFilterModernization) return;
   const serverInfo = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_UpdatePanelServerInfo');
@@ -1972,16 +2044,27 @@ function cnoRunGameTablePass() {
 if (/game\.aspx/i.test(window.location.pathname)) {
   loadGameTablePrefs();
   document.addEventListener('DOMContentLoaded', () => cnoRunGameTablePass());
-  // While a table is waiting to be revealed (settings or book list still loading), retry often
-  setInterval(() => {
+  // While a table is waiting to be revealed (settings or book list still loading), retry often.
+  // The quick timer runs only while something is waiting, and starts again when a new table arrives.
+  let fastTimer = null;
+  const waiting = () => {
     const t = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
-    if (t && !t.classList.contains('lh-ready') && document.getElementById('cno-gt-pending-style')) cnoRunGameTablePass();
-  }, 50);
+    return !!(t && !t.classList.contains('lh-ready') && document.getElementById('cno-gt-pending-style'));
+  };
+  const startFast = () => {
+    if (fastTimer) return;
+    fastTimer = setInterval(() => {
+      if (waiting()) cnoRunGameTablePass();
+      else if (document.readyState !== 'loading') { clearInterval(fastTimer); fastTimer = null; }
+    }, 50);
+  };
+  startFast();
   new MutationObserver(() => {
-    if (document.readyState === 'loading') return; // wait for the full table (see cnoCanRevealGameTable)
     if (!document.getElementById('cno-gt-pending-style')) return;
     const table = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
     if (!table || table.classList.contains('lh-ready')) return;
+    startFast();
+    if (document.readyState === 'loading') return; // wait for the full table (see cnoCanRevealGameTable)
     cnoRunGameTablePass();
   }).observe(document.documentElement, { childList: true, subtree: true });
 }

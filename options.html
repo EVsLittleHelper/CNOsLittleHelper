@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="ext-phone.css">
   <title>CNO's Little Helper Settings</title>
   <style>
     body {
@@ -73,6 +75,19 @@
     input.switch:checked { background: #0284c7; }
     input.switch:checked::before { left: 18px; }
     input.switch:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+    .setting-select { flex: 0 0 auto; align-self: center; font: inherit; font-size: 0.85rem; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #0f172a; }
+    /* Narrow windows (phones): the sidebar becomes a row of tabs */
+    @media (max-width: 680px) {
+      body { padding: 12px; }
+      .top { flex-wrap: wrap; }
+      .search { width: 100%; margin-left: 0; }
+      .layout { grid-template-columns: minmax(0, 1fr); }
+      aside { position: static; }
+      .side-nav { flex-direction: row; overflow-x: auto; }
+      .side-nav a { white-space: nowrap; flex: 0 0 auto; }
+      .nav-count { display: none; }
+      .setting-item { flex-wrap: wrap; }
+    }
     .setting-button {
       flex: 0 0 auto; align-self: center; font: inherit; font-size: 0.78rem; font-weight: 600; padding: 5px 11px; border-radius: 6px;
       border: 1px solid #0284c7; background: #ffffff; color: #0369a1; cursor: pointer; white-space: nowrap;
@@ -241,7 +256,7 @@
     }
   </style>
 </head>
-<body>
+<body data-phone-title="Little Helper settings">
   <div class="page">
     <header class="top">
       <img src="icons/icon128.png" alt="" />
@@ -255,11 +270,12 @@
     <div class="layout">
       <aside>
         <nav class="side-nav">
+        <a href="#layout" data-section="layout"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.5h2"/></svg><span>Phone layout</span><span class="nav-count"></span></a>
         <a href="#filters" data-section="filters"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></svg><span>Filters &amp; panes</span><span class="nav-count"></span></a>
         <a href="#tables" data-section="tables"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></svg><span>Results tables</span><span class="nav-count"></span></a>
         <a href="#game" data-section="game"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15M14.5 4.5v15"/></svg><span>Game odds</span><span class="nav-count"></span></a>
         <a href="#badges" data-section="badges"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.4 1.6 2.9-.2.9 2.8 2.3 1.8-1 2.7 1 2.7-2.3 1.8-.9 2.8-2.9-.2L12 21l-2.4-1.6-2.9.2-.9-2.8-2.3-1.8 1-2.7-1-2.7 2.3-1.8.9-2.8 2.9.2z"/></svg><span>Badges &amp; info</span><span class="nav-count"></span></a>
-        <a href="#devig" data-section="devig"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg><span>Devigging</span><span class="nav-count"></span></a>
+        <a href="#devig" data-section="devig"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg><span>Custom Sharps &amp; Devigging</span><span class="nav-count"></span></a>
         <a href="#backup" data-section="backup"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Backup &amp; sharing</span></a>
         <a href="#about" data-section="about"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>About</span></a>
         </nav>
@@ -268,6 +284,49 @@
 
       <main class="content">
         <div id="searchEmpty" class="search-empty" hidden>No settings match your search.</div>
+    <section class="opt-section" id="layout" data-title="Phone layout">
+      <div class="sec-title">Phone layout</div>
+      <div class="sec-sub">How CrazyNinjaOdds looks on a phone or small tablet</div>
+      <div class="setting-item" style="cursor:default;">
+        <div class="setting-label">
+          <span class="setting-title">Layout</span>
+          <span class="setting-desc">Auto uses the phone layout on touch screens with a phone-size window (bets as cards, filters in a sheet, the bet slip at the bottom). Phone or Desktop always uses that layout.</span>
+        </div>
+        <select id="layoutMode" class="setting-select">
+          <option value="auto">Auto</option>
+          <option value="phone">Phone</option>
+          <option value="desktop">Desktop</option>
+        </select>
+      </div>
+      <label class="setting-item">
+        <div class="setting-label">
+          <span class="setting-title">Open Positive EV from the home page</span>
+          <span class="setting-desc">In the phone layout, opening crazyninjaodds.com (typed, a bookmark or a home-screen shortcut) goes straight to Positive EV. Home in the ☰ menu still shows CNO's home page.</span>
+        </div>
+        <input type="checkbox" id="phoneHomeRedirect" class="switch">
+      </label>
+      <label class="setting-item">
+        <div class="setting-label">
+          <span class="setting-title">Show ⋯ on Positive EV cards</span>
+          <span class="setting-desc">A small ⋯ button on each card that opens the bet (calc, QR, Devigger), the same as tapping the card or swiping it left.</span>
+        </div>
+        <input type="checkbox" id="phoneCardMenuBtn" class="switch">
+      </label>
+      <div class="setting-item" style="cursor:default; flex-wrap:wrap;">
+        <div class="setting-label">
+          <span class="setting-title">Discord channel for Copy for Discord</span>
+          <span class="setting-desc">After a Copy for Discord, this channel opens (in the Discord app when your browser opens links in apps) so you can paste the post. In Discord, long-press or right-click the channel and choose Copy Link. Nothing is posted for you.</span>
+        </div>
+        <input type="text" id="discordChannelUrl" class="setting-select" placeholder="https://discord.com/channels/…" style="min-width:260px;">
+      </div>
+      <label class="setting-item">
+        <div class="setting-label">
+          <span class="setting-title">Also open the Discord channel on desktop</span>
+          <span class="setting-desc">Off: only in the phone layout.</span>
+        </div>
+        <input type="checkbox" id="discordOpenOnDesktop" class="switch">
+      </label>
+    </section>
     <section class="opt-section" id="filters" data-title="Filters &amp; panes">
       <div class="sec-title">Filters &amp; panes</div>
       <div class="sec-sub">The filter panel above the results on the tool pages</div>
@@ -306,7 +365,7 @@
       <label class="setting-item">
         <div class="setting-label">
           <span class="setting-title">Restyle results tables</span>
-          <span class="setting-desc">Narrower odds columns (liquidity under the odds), compact date and sport/league, and FV Devig / Sharp FV beside Calc. Off uses CNO's normal tables.</span>
+          <span class="setting-desc">Narrower odds columns (liquidity under the odds), compact date and sport/league, and Devigger / Sharp FV beside Calc. Off uses CNO's normal tables.</span>
           <span class="setting-sub">
             <label for="mainTableDensity">Row spacing</label>
             <select id="mainTableDensity">
@@ -384,8 +443,8 @@
         <input type="checkbox" id="enableMlbWeather" class="switch">
       </label>
     </section>
-    <section class="opt-section" id="devig" data-title="Devigging">
-      <div class="sec-title">Devigging</div>
+    <section class="opt-section" id="devig" data-title="Custom Sharps &amp; Devigging">
+      <div class="sec-title">Custom Sharps &amp; Devigging</div>
       <div class="sec-sub">Fair value from the books you trust</div>
       <label class="setting-item">
         <div class="setting-label">
@@ -473,6 +532,7 @@
     <div id="status"></div>
   </div>
   <script src="config.js"></script>
+  <script src="ext-phone.js"></script>
   <script src="options.js"></script>
   <script src="options-layout.js"></script>
 </body>
