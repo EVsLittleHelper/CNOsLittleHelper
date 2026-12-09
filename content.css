@@ -2226,3 +2226,21 @@ html.lh-game-land .lh-land-only { display: inline-flex !important; flex: 0 0 aut
 html.lh-game-land #lh-topbar .lh-topbar-row { display: none; }
 html.lh-game-land #lh-topbar #lh-filter-chips { border-top: 0; align-items: center; }
 html.lh-game-land .lh-land-refresh { color: #0369a1; margin-left: auto; }
+
+/* Problem report bar (diag.js): only shows when something failed */
+#lh-diag-bar { position: fixed; left: 0; right: 0; top: 0; z-index: 2147483000; display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; background: #fffbeb; border-bottom: 1px solid #fcd34d; color: #78350f; font: 600 13px/1.3 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+#lh-diag-bar .lh-diag-text { flex: 1 1 auto; min-width: 0; }
+#lh-diag-bar button { flex: 0 0 auto; border: 1px solid #f59e0b; background: #fff; color: #92400e; border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; min-height: 32px; }
+#lh-diag-bar .lh-diag-send { background: #d97706; border-color: #d97706; color: #fff; }
+#lh-diag-bar .lh-diag-x { border: 0; background: transparent; padding: 5px 6px; color: #92400e; }
+
+/* Game pages: the "Avg" column (Settings > Game odds), set apart like Best / Fair Odds */
+#ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 th.cno-avg-col { white-space: nowrap; }
+#ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1:not(.lh-modern) td.cno-avg-col { text-align: center; white-space: nowrap; color: #334155; background: #f1f5f9; }
+#ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1.lh-modern td.cno-avg-col { vertical-align: top; }
+
+/* Game Odds phone cards with the Avg column (Settings > Game odds) */
+.lh-gline-grid.lh-gline-grid-avg { grid-template-columns: minmax(0, 1fr) auto auto auto auto; }
+.lh-gline-avg { color: #94a3b8; }

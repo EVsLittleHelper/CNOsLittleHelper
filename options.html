@@ -270,12 +270,13 @@
     <div class="layout">
       <aside>
         <nav class="side-nav">
-        <a href="#layout" data-section="layout"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.5h2"/></svg><span>Phone layout</span><span class="nav-count"></span></a>
         <a href="#filters" data-section="filters"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></svg><span>Filters &amp; panes</span><span class="nav-count"></span></a>
         <a href="#tables" data-section="tables"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></svg><span>Results tables</span><span class="nav-count"></span></a>
         <a href="#game" data-section="game"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15M14.5 4.5v15"/></svg><span>Game odds</span><span class="nav-count"></span></a>
         <a href="#badges" data-section="badges"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.4 1.6 2.9-.2.9 2.8 2.3 1.8-1 2.7 1 2.7-2.3 1.8-.9 2.8-2.9-.2L12 21l-2.4-1.6-2.9.2-.9-2.8-2.3-1.8 1-2.7-1-2.7 2.3-1.8.9-2.8 2.9.2z"/></svg><span>Badges &amp; info</span><span class="nav-count"></span></a>
+        <a href="#discord" data-section="discord"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></svg><span>Discord</span><span class="nav-count"></span></a>
         <a href="#devig" data-section="devig"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg><span>Custom Sharps &amp; Devigging</span><span class="nav-count"></span></a>
+        <a href="#layout" data-section="layout"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.5h2"/></svg><span>Phone layout</span><span class="nav-count"></span></a>
         <a href="#backup" data-section="backup"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Backup &amp; sharing</span></a>
         <a href="#about" data-section="about"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>About</span></a>
         </nav>
@@ -284,49 +285,6 @@
 
       <main class="content">
         <div id="searchEmpty" class="search-empty" hidden>No settings match your search.</div>
-    <section class="opt-section" id="layout" data-title="Phone layout">
-      <div class="sec-title">Phone layout</div>
-      <div class="sec-sub">How CrazyNinjaOdds looks on a phone or small tablet</div>
-      <div class="setting-item" style="cursor:default;">
-        <div class="setting-label">
-          <span class="setting-title">Layout</span>
-          <span class="setting-desc">Auto uses the phone layout on touch screens with a phone-size window (bets as cards, filters in a sheet, the bet slip at the bottom). Phone or Desktop always uses that layout.</span>
-        </div>
-        <select id="layoutMode" class="setting-select">
-          <option value="auto">Auto</option>
-          <option value="phone">Phone</option>
-          <option value="desktop">Desktop</option>
-        </select>
-      </div>
-      <label class="setting-item">
-        <div class="setting-label">
-          <span class="setting-title">Open Positive EV from the home page</span>
-          <span class="setting-desc">In the phone layout, opening crazyninjaodds.com (typed, a bookmark or a home-screen shortcut) goes straight to Positive EV. Home in the ☰ menu still shows CNO's home page.</span>
-        </div>
-        <input type="checkbox" id="phoneHomeRedirect" class="switch">
-      </label>
-      <label class="setting-item">
-        <div class="setting-label">
-          <span class="setting-title">Show ⋯ on Positive EV cards</span>
-          <span class="setting-desc">A small ⋯ button on each card that opens the bet (calc, QR, Devigger), the same as tapping the card or swiping it left.</span>
-        </div>
-        <input type="checkbox" id="phoneCardMenuBtn" class="switch">
-      </label>
-      <div class="setting-item" style="cursor:default; flex-wrap:wrap;">
-        <div class="setting-label">
-          <span class="setting-title">Discord channel for Copy for Discord</span>
-          <span class="setting-desc">After a Copy for Discord, this channel opens (in the Discord app when your browser opens links in apps) so you can paste the post. In Discord, long-press or right-click the channel and choose Copy Link. Nothing is posted for you.</span>
-        </div>
-        <input type="text" id="discordChannelUrl" class="setting-select" placeholder="https://discord.com/channels/…" style="min-width:260px;">
-      </div>
-      <label class="setting-item">
-        <div class="setting-label">
-          <span class="setting-title">Also open the Discord channel on desktop</span>
-          <span class="setting-desc">Off: only in the phone layout.</span>
-        </div>
-        <input type="checkbox" id="discordOpenOnDesktop" class="switch">
-      </label>
-    </section>
     <section class="opt-section" id="filters" data-title="Filters &amp; panes">
       <div class="sec-title">Filters &amp; panes</div>
       <div class="sec-sub">The filter panel above the results on the tool pages</div>
@@ -417,6 +375,13 @@
         <button type="button" id="specifyShownBooks" class="setting-button">Specify Shown Books</button>
         <input type="checkbox" id="hideUnwantedGameBooks" class="switch">
       </label>
+      <label class="setting-item">
+        <div class="setting-label">
+          <span class="setting-title">Show Avg column</span>
+          <span class="setting-desc">An "Avg" column left of Best: the average of the books' odds for each line, by implied probability. Leaves out books you've hidden (Hide unwanted books) and exchange odds with liquidity under your "Highlight liquidity under" amount. On the phone too: in the sideways table, on the line cards and in each line's sheet.</span>
+        </div>
+        <input type="checkbox" id="gameAvgColumn" class="switch">
+      </label>
     </section>
     <section class="opt-section" id="badges" data-title="Badges &amp; info">
       <div class="sec-title">Badges &amp; info</div>
@@ -443,6 +408,32 @@
         <input type="checkbox" id="enableMlbWeather" class="switch">
       </label>
     </section>
+    <section class="opt-section" id="discord" data-title="Discord">
+      <div class="sec-title">Discord</div>
+      <div class="sec-sub">Copy for Discord posts</div>
+      <div class="setting-item" style="cursor:default; flex-wrap:wrap;">
+        <div class="setting-label">
+          <span class="setting-title">Discord channel for Copy for Discord</span>
+          <span class="setting-desc">After a Copy for Discord, this channel opens (in the Discord app when your browser opens links in apps) so you can paste the post. In Discord, long-press or right-click the channel and choose Copy Link. Nothing is posted for you.</span>
+        </div>
+        <input type="text" id="discordChannelUrl" class="setting-select" placeholder="https://discord.com/channels/…" style="min-width:260px;">
+      </div>
+      <label class="setting-item">
+        <div class="setting-label">
+          <span class="setting-title">Also open the Discord channel on desktop</span>
+          <span class="setting-desc">Off: only in the phone layout.</span>
+        </div>
+        <input type="checkbox" id="discordOpenOnDesktop" class="switch">
+      </label>
+      <label class="setting-item">
+        <div class="setting-label">
+          <span class="setting-title">Use Discord ping names</span>
+          <span class="setting-desc">Copy for Discord names each sportsbook by its ping name instead (e.g. "## @CZRPromos 30% boost: …"). Books without a ping name keep their name. Fill them from a preset (CNO or NoLiver) or type your own.</span>
+        </div>
+        <button type="button" id="editDiscordPings" class="setting-button">Edit Ping Names</button>
+        <input type="checkbox" id="discordPingNames" class="switch">
+      </label>
+    </section>
     <section class="opt-section" id="devig" data-title="Custom Sharps &amp; Devigging">
       <div class="sec-title">Custom Sharps &amp; Devigging</div>
       <div class="sec-sub">Fair value from the books you trust</div>
@@ -453,6 +444,35 @@
         </div>
         <button type="button" id="setupSharpBooks" class="setting-button">Set Up Sharp Books</button>
         <input type="checkbox" id="customSharpDevig" class="switch">
+      </label>
+    </section>
+    <section class="opt-section" id="layout" data-title="Phone layout">
+      <div class="sec-title">Phone layout</div>
+      <div class="sec-sub">How CrazyNinjaOdds looks on a phone or small tablet</div>
+      <div class="setting-item" style="cursor:default;">
+        <div class="setting-label">
+          <span class="setting-title">Layout</span>
+          <span class="setting-desc">Auto uses the phone layout on touch screens with a phone-size window (bets as cards, filters in a sheet, the bet slip at the bottom). Phone or Desktop always uses that layout.</span>
+        </div>
+        <select id="layoutMode" class="setting-select">
+          <option value="auto">Auto</option>
+          <option value="phone">Phone</option>
+          <option value="desktop">Desktop</option>
+        </select>
+      </div>
+      <label class="setting-item">
+        <div class="setting-label">
+          <span class="setting-title">Open Positive EV from the home page</span>
+          <span class="setting-desc">In the phone layout, opening crazyninjaodds.com (typed, a bookmark or a home-screen shortcut) goes straight to Positive EV. Home in the ☰ menu still shows CNO's home page.</span>
+        </div>
+        <input type="checkbox" id="phoneHomeRedirect" class="switch">
+      </label>
+      <label class="setting-item">
+        <div class="setting-label">
+          <span class="setting-title">Show ⋯ on Positive EV cards</span>
+          <span class="setting-desc">A small ⋯ button on each card that opens the bet (calc, QR, Devigger), the same as tapping the card or swiping it left.</span>
+        </div>
+        <input type="checkbox" id="phoneCardMenuBtn" class="switch">
       </label>
     </section>
     <section class="opt-section" id="backup" data-title="Backup &amp; sharing">
@@ -481,6 +501,7 @@
         <a id="viewRoadMap">View Roadmap</a>
         <a id="requestFeature">Request a Feature</a>
         <a id="reportBug">Report a Bug</a>
+        <a id="sendProblemReport" title="Opens the Bug form with a problem report filled in (version, browser, what failed). Nothing personal is included.">Send Problem Report</a>
       </div>
       <!-- Extension Version & Update Information -->
       <div id="cno-version-card" class="cno-version-card">
@@ -531,6 +552,7 @@
     </footer>
     <div id="status"></div>
   </div>
+  <script src="diag.js"></script>
   <script src="config.js"></script>
   <script src="ext-phone.js"></script>
   <script src="options.js"></script>

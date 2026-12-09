@@ -69,6 +69,9 @@ const CNO_USER_SETTING_DEFAULTS = {
   phoneCardMenuBtn: false,             // phone layout: a ⋯ button on each Positive EV card (same as a tap)
   discordChannelUrl: '',               // Copy for Discord then opens this channel (phone layout; desktop if allowed)
   discordOpenOnDesktop: false,
+  gameAvgColumn: false,                // game pages: an "Avg" column (average of the books' odds, by implied probability)
+  discordPingNames: false,             // Copy for Discord: use each book's ping name (below) instead of its name
+  discordPings: {},                    // { CZR: '@CZRPromos', ... } by sportsbook short code
   useClassicFilterView: false,          // Switch to Classic / Enhanced View (was in the site's localStorage)
   enableRightClickDevig: true,          // game page right-click devig checkbox (was in the site's localStorage)
   excludePlayerUndersByPage: {}         // { 'positive-ev': true|false } (was in the site's localStorage)
@@ -370,6 +373,8 @@ function parseBooksCsv(text) {
   const iName = header.indexOf('fullname');
   const iShow = header.indexOf('showbydefault');
   const iPct = header.indexOf('ispercentage');
+  const iPingCno = header.indexOf('cnoping');         // Discord ping name presets
+  const iPingNoLiver = header.indexOf('noliverping');
   if (iCode === -1) return [];
   return lines.slice(1).map(l => {
     const c = parseCsvLine(l);
@@ -378,9 +383,48 @@ function parseBooksCsv(text) {
       shortCode: code,
       fullName: (iName !== -1 && c[iName]) ? c[iName] : code,
       showByDefault: iShow === -1 ? true : String(c[iShow]).toUpperCase() !== 'FALSE',
-      isPercentage: iPct !== -1 && String(c[iPct]).toUpperCase() === 'TRUE'
+      isPercentage: iPct !== -1 && String(c[iPct]).toUpperCase() === 'TRUE',
+      pings: {
+        cno: iPingCno !== -1 ? String(c[iPingCno] || '').trim() : '',
+        noliver: iPingNoLiver !== -1 ? String(c[iPingNoLiver] || '').trim() : ''
+      }
     };
   }).filter(b => b.shortCode);
+}
+
+// ---------- Discord ping names ----------
+// When "Use Discord ping names" is on, Copy for Discord names a sportsbook by the ping name set for
+// it in Settings (e.g. Caesars -> @CZRPromos); a book with no ping name keeps its name.
+// Book names are matched to short codes with the book sheet (and the game-page header names).
+let cnoPingNameToCode = null;
+function cnoPingLoadBooks() {
+  try {
+    chrome.storage.local.get([CNO_BOOKS_CACHE_KEY], (d) => {
+      const m = new Map();
+      parseBooksCsv(d && d[CNO_BOOKS_CACHE_KEY]).forEach(b => { m.set(cnoPingNorm(b.fullName), b.shortCode); m.set(cnoPingNorm(b.shortCode), b.shortCode); });
+      cnoPingNameToCode = m;
+    });
+  } catch (e) { cnoPingNameToCode = new Map(); }
+}
+function cnoPingNorm(x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+try {
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+    cnoPingLoadBooks();
+    chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[CNO_BOOKS_CACHE_KEY]) cnoPingLoadBooks(); });
+  }
+} catch (e) { /* ignore */ }
+function cnoDiscordBook(name) {
+  const book = String(name || '').trim();
+  if (!book || typeof userSettings === 'undefined' || !userSettings.discordPingNames) return book;
+  const pings = userSettings.discordPings || {};
+  const want = cnoPingNorm(book);
+  let code = cnoPingNameToCode && cnoPingNameToCode.get(want);
+  if (!code && typeof BOOK_HEADER_FULLNAME_MAP !== 'undefined') {
+    const hit = Object.entries(BOOK_HEADER_FULLNAME_MAP).find(([c, full]) => cnoPingNorm(full) === want || cnoPingNorm(c) === want);
+    if (hit) code = hit[0];
+  }
+  const ping = code ? String(pings[String(code).toUpperCase()] || '').trim() : '';
+  return ping || book;
 }
 
 // Fetch the sheet (falls back to the last good copy if it can't be reached)
@@ -881,7 +925,8 @@ const CNO_STORAGE_NOT_BACKED_UP = [
   'lh_tip_rotate', // the Game Odds "turn your phone sideways" tip was seen
   'lh_tip_tour',   // phone layout: the first-visit tour was seen
   'cno_sharp_defaults_offered', 'cno_sharp_defaults_added', // default sharp sets already offered / last batch added on update
-  'lh_tip_longpress' // phone layout: the long-press tip was shown
+  'lh_tip_longpress', // phone layout: the long-press tip was shown
+  'cno_diag_last' // the last problem report from a CNO page (Settings: Send Problem Report)
 ];
 
 function cnoBackupHelperKeys() {
@@ -1103,6 +1148,10 @@ function cnoBuildTransferXml(data, kind) {
     if (data.sharp.devigMethod) add(sec, 'DevigMethod', { value: data.sharp.devigMethod });
     (data.sharp.sets || []).forEach(s => add(sec, 'Set', { key: s.key, marketType: s.marketType || 'all' }, s));
   }
+  if (data.pings && Object.keys(data.pings).length) {
+    const sec = add(root, 'DiscordPings');
+    Object.keys(data.pings).sort().forEach(code => add(sec, 'Book', { code, ping: data.pings[code] }));
+  }
   return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(doc).replace(/></g, '>\n<');
 }
 
@@ -1162,6 +1211,16 @@ function cnoParseTransferXml(text) {
       const set = json(el, `sharp book set "${el.getAttribute('key')}"`);
       if (set && set.key && Array.isArray(set.books)) out.sharp.sets.push(set);
     });
+  }
+  const dp = sec('DiscordPings');
+  if (dp) {
+    out.pings = {};
+    kids(dp, 'Book').forEach(el => {
+      const code = String(el.getAttribute('code') || '').toUpperCase().trim();
+      const ping = String(el.getAttribute('ping') || '').trim();
+      if (code && ping) out.pings[code] = ping.slice(0, 100);
+    });
+    if (!Object.keys(out.pings).length) delete out.pings;
   }
   return out;
 }

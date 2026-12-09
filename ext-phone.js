@@ -38,6 +38,10 @@
 
   // Settings: each section folds up; Phone layout (or the one in the address) starts open
   function accordion() {
+    // On a phone, Phone layout comes first (on desktop it sits lower down)
+    const lay = document.getElementById('layout');
+    const first = document.querySelector('.opt-section');
+    if (lay && first && first !== lay) first.parentNode.insertBefore(lay, first);
     const sections = Array.from(document.querySelectorAll('.opt-section'));
     if (!sections.length) return;
     const hashId = decodeURIComponent(location.hash.slice(1));

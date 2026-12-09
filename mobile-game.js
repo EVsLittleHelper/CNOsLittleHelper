@@ -228,7 +228,9 @@ function lhGameLines(table) {
     const p = fd ? 1 / fd : NaN;
     prices.forEach(x => { const d = cnoSlipDec(x.odds); x.ev = d && isFinite(p) ? p * d - 1 : NaN; });
     const best = prices.reduce((m, x) => (!m || (cnoSlipDec(x.odds) || 0) > (cnoSlipDec(m.odds) || 0) ? x : m), null);
-    return { row, name: nameCell ? getCleanCellText(nameCell) : '', fair, p, prices, best };
+    // Settings > Game odds > Show Avg column (prices here are already only your shown books)
+    const avg = userSettings.gameAvgColumn && typeof cnoGameAvgOdds === 'function' ? cnoGameAvgOdds(prices.map(x => ({ code: x.code, cell: x.cell })), null) : '';
+    return { row, name: nameCell ? getCleanCellText(nameCell) : '', fair, p, prices, best, avg };
   };
   return { cols, books, lines: groups.map(g => ({ sides: g.map(side) })) };
 }
@@ -291,9 +293,11 @@ function lhGameLineCard(line) {
   card.setAttribute('role', 'button');
   card.tabIndex = 0;
   card.dataset.sideIds = line.sides.map(s => s.row.id).filter(Boolean).join(' ');
-  const grid = lhEl('div', 'lh-gline-grid');
+  const showAvg = !!userSettings.gameAvgColumn; // Settings > Game odds > Show Avg column
+  const grid = lhEl('div', showAvg ? 'lh-gline-grid lh-gline-grid-avg' : 'lh-gline-grid');
   grid.appendChild(lhEl('span', ''));
   grid.appendChild(lhEl('span', ''));
+  if (showAvg) grid.appendChild(lhEl('span', 'lh-gline-h', 'Avg'));
   grid.appendChild(lhEl('span', 'lh-gline-h', 'Fair'));
   grid.appendChild(lhEl('span', 'lh-gline-h', 'Best'));
   let top = null;
@@ -304,6 +308,7 @@ function lhGameLineCard(line) {
     const cnt = lhEl('span', 'lh-gline-count', String(n));
     cnt.title = `${n} book${n === 1 ? '' : 's'} with odds`;
     grid.appendChild(cnt);
+    if (showAvg) grid.appendChild(lhEl('span', 'lh-gline-fair lh-gline-avg', s.avg || '—'));
     grid.appendChild(lhEl('span', 'lh-gline-fair', s.fair || '—'));
     const best = lhEl('span', 'lh-gline-best');
     if (s.best) {
@@ -328,6 +333,8 @@ function lhGameTableView(data) {
   const used = data.books.filter(b => data.lines.some(l => l.sides.some(s => s.prices.some(x => x.code === b.code))));
   const hr = document.createElement('tr');
   hr.appendChild(lhEl('th', 'lh-gt-name', 'Bet'));
+  const showAvg = !!userSettings.gameAvgColumn;
+  if (showAvg) hr.appendChild(lhEl('th', '', 'Avg'));
   hr.appendChild(lhEl('th', '', 'Fair'));
   used.forEach(b => hr.appendChild(lhEl('th', '', b.code)));
   const thead = document.createElement('thead');
@@ -341,6 +348,7 @@ function lhGameTableView(data) {
       tr.dataset.sideIds = s.row.id || '';
       if (li % 2) tr.classList.add('lh-gt-alt');
       tr.appendChild(lhEl('td', 'lh-gt-name', s.name));
+      if (showAvg) tr.appendChild(lhEl('td', 'lh-gt-fair', s.avg || '—'));
       tr.appendChild(lhEl('td', 'lh-gt-fair', s.fair || '—'));
       used.forEach(b => {
         const x = s.prices.find(p => p.code === b.code);
@@ -392,6 +400,13 @@ function lhOpenGameLine(line) {
     fairRow.appendChild(lhEl('td', 'cno-mkt-label', 'CNO fair'));
     line.sides.forEach(s => fairRow.appendChild(lhEl('td', 'cno-r', s.fair || '—')));
     tbl.appendChild(fairRow);
+    if (userSettings.gameAvgColumn) {
+      const avgRow = document.createElement('tr');
+      avgRow.className = 'cno-mkt-fair';
+      avgRow.appendChild(lhEl('td', 'cno-mkt-label', 'Avg'));
+      line.sides.forEach(s => avgRow.appendChild(lhEl('td', 'cno-r', s.avg || '—')));
+      tbl.appendChild(avgRow);
+    }
     if (sharp.some(r => r)) {
       const sr = document.createElement('tr');
       sr.className = 'cno-mkt-fair lh-gline-sharp';

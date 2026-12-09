@@ -1004,7 +1004,7 @@ function getGameColumns(table) {
   const ths = Array.from(table.querySelectorAll('thead th'));
   const cols = { betName: -1, best: -1, fair: -1, books: [] };
   ths.forEach((th, i) => {
-    if (th.classList.contains('cno-ev-col')) return; // the extension's "<BOOK> EV%" column
+    if (th.classList.contains('cno-ev-col') || th.classList.contains('cno-avg-col')) return; // the extension's own columns
     const txt = th.textContent.replace(/\s+/g, ' ').trim();
     const low = txt.toLowerCase();
     if (low === 'bet name') cols.betName = i;
@@ -1097,6 +1097,75 @@ function cnoGameRowEv(row, cols, book) {
   const df = fair ? americanToDecimal(fair) : null;
   if (!dv || !df) return null;
   return dv / df - 1;
+}
+
+// ---------- "Avg" column (Settings > Game odds > Show Avg column) ----------
+// The average of the books' odds for a line, by implied probability: each price to a probability,
+// the plain average of those, back to American odds (rounded to the nearest). Left out: books
+// hidden with "Hide unwanted books", and prices whose liquidity (exchanges, Pinnacle) is under
+// "Highlight liquidity under $".
+function cnoCellLiquidity(cell) {
+  if (!cell) return null;
+  const sub = cell.querySelector('.lh-sub');
+  if (sub && sub.dataset.liq !== undefined) return Number(sub.dataset.liq);
+  const m = (cell.textContent || '').match(/\(\$([\d,]+)/);
+  return m ? Number(m[1].replace(/,/g, '')) : null;
+}
+function cnoGameHiddenCodes() {
+  if (!(typeof userSettings !== 'undefined' && userSettings.hideUnwantedGameBooks) || !cnoGameBooks) return new Set();
+  return new Set(cnoGameBooks.filter(b => !isBookShown(b, cnoGameBookVisibility)).map(b => b.shortCode.toUpperCase()));
+}
+// cells: [{ code, cell }] for one side; returns American odds ("-1274") or ''
+function cnoGameAvgOdds(cells, hidden) {
+  const ps = [];
+  cells.forEach(({ code, cell }) => {
+    if (hidden && hidden.has(String(code).toUpperCase())) return;
+    const odds = cellOdds(cell);
+    const d = odds ? americanToDecimal(odds) : null;
+    if (!d) return;
+    const liq = cnoCellLiquidity(cell);
+    if (liq !== null && isFinite(liq) && liq < cnoGameLiqThreshold) return;
+    ps.push(1 / d);
+  });
+  if (!ps.length) return '';
+  const p = ps.reduce((a, b) => a + b, 0) / ps.length;
+  return (typeof cnoProbabilityToAmerican === 'function' && cnoProbabilityToAmerican(p)) || '';
+}
+function processGameAvgColumn() {
+  const table = getGameTable();
+  if (!table) return;
+  const on = !!(typeof userSettings !== 'undefined' && userSettings.gameAvgColumn);
+  if (!on) { table.querySelectorAll('.cno-avg-col').forEach(el => el.remove()); return; }
+  loadGameTablePrefs();
+  ensureGameBookData();
+  const cols = getGameColumns(table);
+  const anchorIdx = cols.best !== -1 ? cols.best : cols.fair;
+  const headerRow = cols.betName !== -1 ? table.querySelectorAll('thead th')[cols.betName].parentNode : null;
+  if (!headerRow || anchorIdx === -1) return;
+  let th = headerRow.querySelector('th.cno-avg-col');
+  if (!th) {
+    th = document.createElement('th');
+    th.className = 'cno-avg-col';
+    if (table.classList.contains('lh-modern')) th.classList.add('lh-ref');
+    th.textContent = 'Avg';
+    th.title = "Average of the books' odds (by implied probability). Leaves out hidden books and liquidity under your highlight amount.";
+    headerRow.insertBefore(th, headerRow.children[anchorIdx] || null);
+  }
+  const hidden = cnoGameHiddenCodes();
+  // Indexes as they are now (with the Avg column in): book columns come from the header row
+  const books = getGameColumns(table).books;
+  getGameDataRows(table).forEach(row => {
+    let td = row.querySelector(':scope > td.cno-avg-col');
+    if (!td) {
+      td = document.createElement('td');
+      td.className = 'cno-avg-col';
+      if (table.classList.contains('lh-modern')) td.classList.add('lh-ref');
+      const at = Array.prototype.indexOf.call(headerRow.children, th);
+      row.insertBefore(td, row.children[at] || null);
+    }
+    const avg = cnoGameAvgOdds(books.map(b => ({ code: b.code, cell: row.children[b.idx] })), hidden);
+    if (td.textContent !== avg) td.textContent = avg;
+  });
 }
 
 // The "<BOOK> EV%" column, right after Fair Odds
@@ -1858,7 +1927,7 @@ function processGameTableModern() {
 
   // Column roles
   ths.forEach((th, i) => {
-    th.classList.toggle('lh-ref', i === cols.best || i === cols.fair);
+    th.classList.toggle('lh-ref', i === cols.best || i === cols.fair || th.classList.contains('cno-avg-col'));
     th.classList.toggle('lh-ref-end', i === cols.fair);
     th.classList.toggle('lh-name', i === cols.betName);
   });
@@ -1877,7 +1946,7 @@ function processGameTableModern() {
   rows.forEach(row => {
     Array.from(row.children).forEach((td, i) => {
       td.classList.toggle('lh-name', i === cols.betName);
-      td.classList.toggle('lh-ref', i === cols.best || i === cols.fair);
+      td.classList.toggle('lh-ref', i === cols.best || i === cols.fair || td.classList.contains('cno-avg-col'));
       td.classList.toggle('lh-ref-end', i === cols.fair);
       if (i !== cols.betName) splitExchangeCell(td);
       const sub = td.querySelector('.lh-sub');

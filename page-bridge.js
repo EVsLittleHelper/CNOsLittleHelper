@@ -7,6 +7,8 @@
 // ====================================================
 (function () {
   let hooked = false;
+  // For the extension's problem report: this script ran (and later, hooked CNO's updates)
+  try { document.documentElement.setAttribute('data-lh-bridge', 'ran'); } catch (e) { /* ignore */ }
   const fire = (name) => {
     try { document.dispatchEvent(new CustomEvent(name)); } catch (e) { /* ignore */ }
   };
@@ -19,6 +21,7 @@
       prm.add_beginRequest(() => fire('lh-cno-begin'));
       prm.add_endRequest(() => fire('lh-cno-end'));
       hooked = true;
+      try { document.documentElement.setAttribute('data-lh-bridge', 'hooked'); } catch (e) { /* ignore */ }
       return true;
     } catch (e) { return false; }
   };

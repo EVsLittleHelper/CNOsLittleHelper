@@ -100,7 +100,7 @@ async function readCurrent() {
   const all = await storageGet(null);
   const helper = {};
   cnoBackupHelperKeys().forEach(k => { if (all[k] !== undefined) helper[k] = all[k]; });
-  return { all, helper, filters: all[CNO_BACKUP_FILTERS_KEY] || {}, sharp: all[CNO_BACKUP_SHARP_KEY] || null };
+  return { all, helper, filters: all[CNO_BACKUP_FILTERS_KEY] || {}, sharp: all[CNO_BACKUP_SHARP_KEY] || null, pings: all.discordPings || {} };
 }
 
 // Checkbox list of areas with an "All" box on top
@@ -347,15 +347,29 @@ function buildPicker(container, src) {
     sBox.appendChild(holder);
   });
 
+  // Discord ping names (one item for the whole list)
+  const pingCodes = Object.keys(src.pings || {}).filter(k => String(src.pings[k] || '').trim()).sort();
+  if (src.pings !== undefined && src.pings !== null) {
+    container.appendChild(el('div', { class: 'subhead' }, [el('h3', { text: 'Discord ping names' })]));
+    const pBox = el('div', { class: 'pick' });
+    container.appendChild(pBox);
+    if (!pingCodes.length) pBox.appendChild(el('div', { class: 'empty', text: 'No Discord ping names.' }));
+    else {
+      const sample = pingCodes.slice(0, 3).map(k => `${k} ${src.pings[k]}`).join(', ');
+      mkItem(`Ping names for ${pingCodes.length} book${pingCodes.length === 1 ? '' : 's'} (${sample}${pingCodes.length > 3 ? ', …' : ''})`, { kind: 'pings' }, pBox);
+    }
+  }
+
   return {
     onChange: (fn) => listeners.push(fn),
     getSelection: () => {
-      const sel = { filters: {}, sharp: { devigMethod: null, sets: [] }, count: 0 };
+      const sel = { filters: {}, sharp: { devigMethod: null, sets: [] }, pings: null, count: 0 };
       boxes.filter(b => b.cb.checked).forEach(b => {
         sel.count++;
         if (b.kind === 'filter') (sel.filters[b.page] = sel.filters[b.page] || {})[b.name] = src.filters[b.page][b.name];
         else if (b.kind === 'devig') sel.sharp.devigMethod = b.devig;
         else if (b.kind === 'set') sel.sharp.sets.push(b.set);
+        else if (b.kind === 'pings') sel.pings = JSON.parse(JSON.stringify(src.pings));
       });
       return sel;
     }
@@ -368,16 +382,17 @@ let exportPicker = null;
 
 async function initExport() {
   const cur = await readCurrent();
-  exportPicker = buildPicker($('exportBody'), { filters: cur.filters, sharp: cur.sharp });
+  exportPicker = buildPicker($('exportBody'), { filters: cur.filters, sharp: cur.sharp, pings: cur.pings });
 }
 
 async function doExport() {
   const sel = exportPicker && exportPicker.getSelection();
-  if (!sel || !sel.count) { msg('exportMsg', 'err', 'Check at least one filter or sharp book set to export.'); return; }
+  if (!sel || !sel.count) { msg('exportMsg', 'err', 'Check at least one filter, sharp book set or the Discord ping names to export.'); return; }
   const data = {};
   const fc = countFilters(sel.filters);
   if (fc.n) data.filters = sel.filters;
   if (sel.sharp.sets.length || sel.sharp.devigMethod) data.sharp = sel.sharp;
+  if (sel.pings) data.pings = sel.pings;
   try {
     const name = await saveXmlFile(cnoBuildTransferXml(data, 'export'), `CNOsLittleHelper-export-${fileStamp()}${CNO_FILE_EXT}`);
     if (name) {
@@ -385,6 +400,7 @@ async function doExport() {
       if (fc.n) parts.push(plural(fc.n, 'filter'));
       if (sel.sharp.sets.length) parts.push(plural(sel.sharp.sets.length, 'sharp book set'));
       if (sel.sharp.devigMethod) parts.push('the devig method');
+      if (sel.pings) parts.push('the Discord ping names');
       msg('exportMsg', 'ok', `Exported ${parts.join(', ')} to ${name}.`);
     }
   } catch (e) { msg('exportMsg', 'err', `Export failed: ${e.message || e}`); }
@@ -403,13 +419,13 @@ async function onImportFile() {
   } catch (e) { msg(body, 'err', e.message || String(e)); return; }
   finally { $('importFile').value = ''; }
 
-  if (!data.filters && !data.sharp) { msg(body, 'err', 'That file has no saved filters or custom sharp books to import.'); return; }
+  if (!data.filters && !data.sharp && !data.pings) { msg(body, 'err', 'That file has no saved filters, custom sharp books or Discord ping names to import.'); return; }
   body.appendChild(el('div', { class: 'fileinfo', text: `${file.name}: ${data.kind === 'export' ? 'exported' : 'backed up'} ${fmtDate(data.created)}${data.extensionVersion ? ` (version ${data.extensionVersion})` : ''}.` }));
   data.problems.forEach(p => body.appendChild(el('div', { class: 'warn', text: p })));
 
   const pickBox = el('div');
   body.appendChild(pickBox);
-  const picker = buildPicker(pickBox, { filters: data.filters || {}, sharp: data.sharp || null });
+  const picker = buildPicker(pickBox, { filters: data.filters || {}, sharp: data.sharp || null, pings: data.pings || null });
   const warnBox = el('div');
   body.appendChild(warnBox);
   const result = el('div');
@@ -429,8 +445,10 @@ async function onImportFile() {
     const reS = sel.sharp.sets.filter(s => curSets.some(c => cnoSharpSetId(c) === cnoSharpSetId(s))).map(s => cnoSharpSetLabel(s).replace(/ · (Weighted|Average)$/, ''));
     const reD = sel.sharp.devigMethod && cur.sharp && cur.sharp.devigMethod && cur.sharp.devigMethod !== sel.sharp.devigMethod
       ? [`Devig method: ${DEVIG_NAME(cur.sharp.devigMethod)} → ${DEVIG_NAME(sel.sharp.devigMethod)}`] : [];
+    const curP = cur.pings || {};
+    const reP = sel.pings ? Object.keys(sel.pings).filter(k => curP[k] && curP[k] !== sel.pings[k]).map(k => `Discord ping for ${k}: ${curP[k]} → ${sel.pings[k]}`) : [];
     warnBox.textContent = '';
-    const all = reF.concat(reS, reD);
+    const all = reF.concat(reS, reD, reP);
     if (!all.length) return;
     const list = el('ul', null, all.slice(0, 14).map(t => el('li', { text: t })));
     if (all.length > 14) list.appendChild(el('li', { text: `…and ${all.length - 14} more` }));
@@ -465,6 +483,12 @@ async function onImportFile() {
         await storageSet({ [CNO_BACKUP_SHARP_KEY]: next });
         if (sel.sharp.sets.length) parts.push(plural(sel.sharp.sets.length, 'sharp book set'));
         if (sel.sharp.devigMethod) parts.push('the devig method');
+      }
+      if (sel.pings) {
+        // Merged by book: the file's ping names replace yours for the same books
+        const next = Object.assign({}, cur.pings || {}, sel.pings);
+        await storageSet({ discordPings: next });
+        parts.push(`Discord ping names${cur.all.discordPingNames ? '' : ' (turn on "Use Discord ping names" in Settings to use them)'}`);
       }
       msg(result, 'ok', `Imported ${parts.join(', ')}. Reload any open CNO pages to use them.`);
       refreshWarn();

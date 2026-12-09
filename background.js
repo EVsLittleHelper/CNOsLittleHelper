@@ -1,3 +1,17 @@
+// Problem report (diag.js): first of all, note this script's own errors and answer "are you
+// running?", so a browser missing some background feature still reports what failed
+const cnoBgErrors = [];
+try {
+  globalThis.addEventListener('error', (e) => { if (cnoBgErrors.length < 15) cnoBgErrors.push(String((e.error && e.error.message) || e.message).slice(0, 200)); });
+  globalThis.addEventListener('unhandledrejection', (e) => { if (cnoBgErrors.length < 15) cnoBgErrors.push(String((e.reason && e.reason.message) || e.reason).slice(0, 200)); });
+} catch (e) { /* ignore */ }
+if (typeof globalThis.chrome === 'undefined' && typeof globalThis.browser !== 'undefined') { try { globalThis.chrome = globalThis.browser; } catch (e) { /* ignore */ } }
+try {
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg && msg.type === 'cno-ping' && sender.id === chrome.runtime.id) { sendResponse({ ok: true, errors: cnoBgErrors.slice() }); return false; }
+  });
+} catch (e) { cnoBgErrors.push(String(e && e.message || e)); }
+
 // The Firefox build (made by build-firefox.ps1) has a "browser_specific_settings" section in its
 // manifest. Firefox gets updates from addons.mozilla.org, so the GitHub update check is off there.
 const CNO_IS_FIREFOX_BUILD = !!(chrome.runtime.getManifest().browser_specific_settings);

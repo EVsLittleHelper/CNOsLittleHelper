@@ -718,23 +718,33 @@ function cnoSlipShareText(c) {
     const bet = String(l.betName || '').replace(/\bOver\s+(?=[+-]?\d)/gi, 'o').replace(/\bUnder\s+(?=[+-]?\d)/gi, 'u');
     return cnoShareBetTitle(bet, cnoAbbreviateMarket(l.market));
   });
-  const oddsW = Math.max(...c.legs.map(x => cnoShareSignedOdds(x.leg.odds).length));
-  const fvW = Math.max(...c.legs.map(x => cnoSlipAmerican(1 / x.p).length));
+  // "0.0%" rather than "-0.0%" when it rounds to nothing
+  const evTxt = (x) => (Math.abs(x * 100) < 0.05 ? '0.0%' : sign1(x));
   c.legs.forEach((x, i) => {
     const l = x.leg;
     const fv = cnoSlipAmerican(1 / x.p);
     const w = cnoSlipWhenParts(l);
     const when = cnoShareWhen(`${w.day} at ${w.time}`);
     const ev = cnoAbbreviateEvent(l.event, [l.sport, l.league].filter(Boolean).join(' - '));
-    const tag = c.sharpCount && x.src !== 'sharp' ? '  (CNO)' : '';
-    // "   **•  Sam Merrill o2.5 Plr Reb**  `+116  FV +103  EV +6.4% `  CLE @ CHI · Today @ 8PM ET"
-    lines.push(`   **•  ${names[i]}**  \`${cnoShareSignedOdds(l.odds).padStart(oddsW)}  FV ${fv.padStart(fvW)}  EV ${sign1(x.ev)} \`  ${[ev, when].filter(Boolean).join(' · ')}${tag}`);
+    // Two lines per leg:
+    //    **•  New York Jets +3 Spread -117**
+    // -# ⠀⠀⠀DEN @ NYJ · Sun Dec 13 @ 1PM ET  |  `FV -120  EV +1.0%`  based on PN (FV -120, 3.1% vig) 100%
+    // ("-#" must start the line, so the indent is blank braille characters, U+2800: Discord keeps
+    // them, unlike spaces)
+    lines.push(`   **•  ${names[i]} ${cnoShareSignedOdds(l.odds)}**`);
+    let basis = 'CNO';
     if (x.src === 'sharp' && x.sharp.r) {
-      const r = x.sharp.r;
-      const books = r.books.filter(b => b.usable).map(b => `${b.code} ${cnoProbabilityToAmerican(b.fair) || '?'} ${Math.round(b.share * 1000) / 10}%`).join(', ');
-      const vig = isFinite(r.juice) ? ` · vig ${(r.juice * 100).toFixed(1)}%` : '';
-      if (books) lines.push(`-# ${books}${vig}`);
+      const used = x.sharp.r.books.filter(b => b.usable);
+      const books = used.map(b => {
+        const inner = [`FV ${cnoProbabilityToAmerican(b.fair) || '?'}`];
+        if (b.juice !== undefined && isFinite(b.juice)) inner.push(`${(b.juice * 100).toFixed(1)}% vig`);
+        // A share only when there's more than one sharp (one alone is always 100%)
+        return `${b.code} (${inner.join(', ')})${used.length > 1 ? ` ${Math.round(b.share * 1000) / 10}%` : ''}`;
+      }).join(', ');
+      if (books) basis = books;
     }
+    const where = [ev, when].filter(Boolean).join(' · ');
+    lines.push(`-# \u2800\u2800\u2800${where ? `${where}  |  ` : ''}\`FV ${fv}  EV ${evTxt(x.ev)}\`  based on ${basis}`);
   });
   lines.push('');
   const fairAm = cnoSlipAmerican(1 / c.P);
@@ -1301,6 +1311,10 @@ let cnoSlipWaitUntil = 0;
 document.addEventListener('click', (e) => {
   const t = e.target && e.target.closest ? e.target.closest('input[type="submit"], input[type="button"], button') : null;
   if (!t || !/^(update|refresh)$/i.test((t.value || t.textContent || '').trim())) return;
+  // Only CNO's own Update / Refresh: the extension's buttons with those words (the slip's own
+  // "Refresh" for old odds, popups, the phone screen) don't reload CNO's results, and treating
+  // them as if they did hid the slip for up to 20 seconds
+  if (t.closest('#cno-slip-dock, #cno-slip-mini, #lh-app, #lh-diag-bar, .cno-modal')) return;
   cnoSlipWaitTable = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
   cnoSlipWaitUntil = Date.now() + 20000;
   cnoSlipSyncStuck();

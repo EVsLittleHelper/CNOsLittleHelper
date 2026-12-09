@@ -87,6 +87,7 @@ const CNO_RUN_STEPS = [
   () => processGameColFilter(),
   () => processRowStriping(),
   () => processGameTableModern(),
+  () => processGameAvgColumn(),
   () => processGameRowOrdering(),
   () => processGameFocusRow(),
   () => processGameQrButtons(),
@@ -102,7 +103,11 @@ function runAll() {
   CNO_RUN_STEPS.forEach((step, i) => {
     try { step(); } catch (e) {
       const msg = String(e && e.message || e);
-      if (cnoRunErrors.get(i) !== msg) { cnoRunErrors.set(i, msg); console.warn(`CNO's Little Helper: step ${i + 1} failed:`, e); }
+      if (cnoRunErrors.get(i) !== msg) {
+        cnoRunErrors.set(i, msg);
+        console.warn(`CNO's Little Helper: step ${i + 1} failed:`, e);
+        if (typeof cnoDiag !== 'undefined') cnoDiag.note(`step ${i + 1}`, e);
+      }
     }
   });
 }

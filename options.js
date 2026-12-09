@@ -20,7 +20,9 @@ document.addEventListener('DOMContentLoaded', () => {
     phoneHomeRedirect: true,
     phoneCardMenuBtn: false,
     discordChannelUrl: '',
-    discordOpenOnDesktop: false
+    discordOpenOnDesktop: false,
+    discordPingNames: false,
+    gameAvgColumn: false
   }, (items) => {
     document.getElementById('enableFilterModernization').checked = items.enableFilterModernization;
     document.getElementById('enablePctBadges').checked = items.enablePctBadges;
@@ -42,6 +44,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('phoneCardMenuBtn').checked = !!items.phoneCardMenuBtn;
     document.getElementById('discordChannelUrl').value = items.discordChannelUrl || '';
     document.getElementById('discordOpenOnDesktop').checked = !!items.discordOpenOnDesktop;
+    document.getElementById('discordPingNames').checked = !!items.discordPingNames;
+    document.getElementById('gameAvgColumn').checked = !!items.gameAvgColumn;
     syncDensityEnabled();
   });
 
@@ -71,6 +75,13 @@ document.addEventListener('DOMContentLoaded', () => {
     openTextFileModal('🗺️ Roadmap', 'CNOsLittleHelperRoadMap.txt');
   });
 
+  document.getElementById('editDiscordPings').addEventListener('click', (e) => {
+    // Inside the setting's <label>: don't toggle the switch
+    e.preventDefault();
+    e.stopPropagation();
+    openDiscordPingsModal();
+  });
+
   document.getElementById('specifyShownBooks').addEventListener('click', (e) => {
     // The link sits inside the setting's <label>; don't let the click toggle the checkbox
     e.preventDefault();
@@ -91,6 +102,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('requestFeature').addEventListener('click', () => openFeedbackEmail('feature'));
   document.getElementById('reportBug').addEventListener('click', () => openFeedbackEmail('bug'));
+  document.getElementById('sendProblemReport').addEventListener('click', cnoSendProblemReportFromSettings);
 });
 
 function saveOptions() {
@@ -114,7 +126,9 @@ function saveOptions() {
     phoneHomeRedirect: document.getElementById('phoneHomeRedirect').checked,
     phoneCardMenuBtn: document.getElementById('phoneCardMenuBtn').checked,
     discordChannelUrl: document.getElementById('discordChannelUrl').value.trim(),
-    discordOpenOnDesktop: document.getElementById('discordOpenOnDesktop').checked
+    discordOpenOnDesktop: document.getElementById('discordOpenOnDesktop').checked,
+    discordPingNames: document.getElementById('discordPingNames').checked,
+    gameAvgColumn: document.getElementById('gameAvgColumn').checked
   };
 
   chrome.storage.local.set(settings, () => {
@@ -231,8 +245,140 @@ const FEEDBACK_FORM_URLS = {
   feature: 'https://docs.google.com/forms/d/e/1FAIpQLSelyD9hbcT1CJWHP-o371uIMOyRBs9S72BVTs761_PB7sqMVA/viewform?usp=publish-editor'
 };
 
+// Problem report from Settings: this page's own checks plus the last report from a CNO page
+function cnoSendProblemReportFromSettings() {
+  const go = (last) => {
+    let text = cnoDiagReport();
+    if (last && last.report) {
+      const mins = Math.max(0, Math.round((Date.now() - (last.at || 0)) / 60000));
+      text += `\n\nLast report from a CNO page (${mins} min ago):\n${last.report}`;
+    }
+    if (text.length > 1900) text = text.slice(0, 1900) + '\n(cut short)';
+    cnoDiagSend(text);
+  };
+  cnoDiagPingBg().then(() => {
+    try { chrome.storage.local.get([CNO_DIAG_KEY], (d) => go(d && d[CNO_DIAG_KEY])); }
+    catch (e) { let l = null; try { l = JSON.parse(localStorage.getItem(CNO_DIAG_KEY) || 'null'); } catch (e2) { /* ignore */ } go(l); }
+  });
+}
+
 function openFeedbackEmail(kind) {
   window.open(FEEDBACK_FORM_URLS[kind] || FEEDBACK_FORM_URLS.feature, '_blank', 'noopener,noreferrer');
+}
+
+// ====================================================
+// DISCORD PING NAMES POPUP
+// One box per sportsbook; "Fill" copies a preset (CNO / NoLiver, from the book sheet) into every
+// box, asking first when that would replace names already typed. Saves as you type.
+// ====================================================
+
+function openDiscordPingsModal() {
+  const existing = document.getElementById('cno-pings-modal');
+  if (existing) existing.remove();
+
+  const modal = document.createElement('div');
+  modal.id = 'cno-pings-modal';
+  modal.className = 'cno-modal';
+  const content = document.createElement('div');
+  content.className = 'cno-modal-content';
+  content.style.width = '480px';
+
+  const header = document.createElement('div');
+  header.className = 'cno-modal-header';
+  const h3 = document.createElement('h3');
+  h3.textContent = 'Discord Ping Names';
+  const closeBtn = document.createElement('button');
+  closeBtn.className = 'cno-modal-close';
+  closeBtn.type = 'button';
+  closeBtn.textContent = '✕';
+  header.append(h3, closeBtn);
+
+  const toolbar = document.createElement('div');
+  toolbar.style.cssText = 'display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:10px 16px; border-bottom:1px solid #e2e8f0; background:#ffffff; font-size:0.85rem; color:#334155;';
+  const lbl = document.createElement('span');
+  lbl.textContent = 'Fill from preset:';
+  const preset = document.createElement('select');
+  preset.className = 'setting-select';
+  [['cno', 'CNO'], ['noliver', 'NoLiver']].forEach(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; preset.appendChild(o); });
+  const fill = document.createElement('button');
+  fill.type = 'button'; fill.className = 'setting-button'; fill.textContent = 'Fill';
+  const clear = document.createElement('button');
+  clear.type = 'button'; clear.className = 'setting-button'; clear.textContent = 'Clear all';
+  toolbar.append(lbl, preset, fill, clear);
+
+  const body = document.createElement('div');
+  body.className = 'cno-modal-body';
+  body.style.cssText = 'font-family: inherit; white-space: normal; padding: 6px 10px 10px;';
+  body.textContent = 'Loading books...';
+
+  const footer = document.createElement('div');
+  footer.style.cssText = 'padding:8px 16px; font-size:0.76rem; color:#64748b; background:#f8fafc; border-top:1px solid #e2e8f0;';
+  footer.textContent = 'Used when "Use Discord ping names" is on. Leave a box empty to keep the book\'s name. Changes save automatically.';
+
+  content.append(header, toolbar, body, footer);
+  modal.appendChild(content);
+  document.body.appendChild(modal);
+
+  const closeModal = () => { modal.remove(); window.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') closeModal(); };
+  header.querySelector('.cno-modal-close').addEventListener('click', closeModal);
+  modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+  window.addEventListener('keydown', onKey);
+
+  loadBooksList((books) => {
+    if (!books.length) { body.textContent = "Couldn't load the book list right now. Please try again later."; return; }
+    chrome.storage.local.get({ discordPings: {} }, (data) => {
+      const pings = Object.assign({}, data.discordPings || {});
+      let saveT = null;
+      const save = () => {
+        clearTimeout(saveT);
+        saveT = setTimeout(() => {
+          const clean = {};
+          Object.keys(pings).forEach(k => { const v = String(pings[k] || '').trim(); if (v) clean[k] = v.slice(0, 100); });
+          chrome.storage.local.set({ discordPings: clean }, () => {
+            const status = document.getElementById('status');
+            if (status) { status.textContent = 'Settings saved!'; setTimeout(() => { status.textContent = ''; }, 1500); }
+          });
+        }, 300);
+      };
+      body.textContent = '';
+      const inputs = [];
+      books.forEach(book => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex; align-items:center; gap:9px; padding:4px 8px; font-size:0.88rem; color:#0f172a;';
+        const name = document.createElement('span');
+        name.textContent = book.fullName;
+        name.style.cssText = 'flex:1; min-width:0;';
+        const code = document.createElement('span');
+        code.textContent = book.shortCode;
+        code.style.cssText = 'font-size:0.72rem; color:#94a3b8; font-weight:600; width:34px;';
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'setting-select';
+        inp.style.cssText = 'width:170px; min-width:0;';
+        inp.placeholder = book.fullName;
+        inp.maxLength = 100;
+        inp.value = pings[book.shortCode] || '';
+        inp.addEventListener('input', () => { pings[book.shortCode] = inp.value; save(); });
+        row.append(name, code, inp);
+        body.appendChild(row);
+        inputs.push({ book, inp });
+      });
+      fill.addEventListener('click', () => {
+        const key = preset.value;
+        const hasAny = inputs.some(x => x.inp.value.trim());
+        if (hasAny && !confirm(`Replace the ping names in every box with the ${preset.options[preset.selectedIndex].text} preset?`)) return;
+        inputs.forEach(x => { const v = (x.book.pings && x.book.pings[key]) || ''; x.inp.value = v; pings[x.book.shortCode] = v; });
+        save();
+      });
+      clear.addEventListener('click', () => {
+        if (!inputs.some(x => x.inp.value.trim())) return;
+        if (!confirm('Clear every ping name?')) return;
+        inputs.forEach(x => { x.inp.value = ''; pings[x.book.shortCode] = ''; });
+        save();
+      });
+    });
+  });
 }
 
 // ====================================================

@@ -1,3 +1,17 @@
+1.2.8
+FEATURE ADDITIONS:
+-- Problem report: if part of the extension fails (e.g. on iPhone browsers like Orion and Gear), a bar on CNO pages offers "Send report", which opens the Bug form with the report filled in for you to submit (or Copy). Also "Send Problem Report" on the Settings page. The report has no personal info: version, browser, and what failed
+-- Discord ping names (Settings > Discord): replace a sportsbook's name with its ping in Copy for Discord (e.g. "## @CZRPromos 30% boost"). Off by default; fill every book from the CNO or NoLiver preset, or type your own. Included in Backup & Restore and Import & Export
+-- New Discord section in Settings (the Discord channel settings moved there from Phone layout)
+-- Game Odds: optional "Avg" column left of Best (Settings > Game odds): the average of the books' odds by implied probability, leaving out hidden books and exchange odds under your liquidity highlight amount. Also in the phone's sideways table
+-- After the extension updates, open CNO tabs show a notice to refresh the page
+
+BUG FIXES:
+-- Safer start-up: a browser feature that's missing (as on some iPhone browsers) now turns off only the part that needs it instead of the whole extension
+-- Sharp FV on the Odds Boost page ("couldn't read this bet's odds")
+-- The bet slip no longer disappears for a while after clicking Refresh on old odds
+-- Settings: Phone layout is first only on phones
+
 1.2.7
 FEATURE ADDITIONS:
 -- EV Bet Slip: refresh button updates the odds and CNO fair odds

@@ -6295,10 +6295,12 @@ function cnoSharpRowInfo(btn) {
   if (!row || !table) return null;
   const heads = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
   if (heads.some(h => h.startsWith('hedge'))) return null;
-  // The Free Bet page names its columns "Free Bet Name" / "Free Bet Odds" / "Free Bet Sportsbook"
+  // The Free Bet page names its columns "Free Bet Name" / "Free Bet Odds" / "Free Bet Sportsbook",
+  // and the Odds Boost page "Boost Bet Name" / "Boost Bet Odds" / "Boost Bet Sportsbook"
   const cellAt = (name) => {
     let i = heads.indexOf(name);
     if (i < 0) i = heads.indexOf(`free bet ${name}`);
+    if (i < 0) i = heads.indexOf(`boost bet ${name}`);
     return i >= 0 ? row.children[i] : null;
   };
   const textAt = (name) => { const c = cellAt(name); return c ? getCleanCellText(c) : ''; };
@@ -7143,7 +7145,7 @@ function cnoShareHeaderLines(o) {
   // "## BetRivers 30% boost: [NBA 2-leg parlay +249](<link>)": the book and any promo stay in the
   // heading, outside the link; only the bet is the link. o.promoLabel: "Free Bet", "Risk-Free",
   // "Bet & Get"...; o.tagDetail: its details on their own bold line ("70% conversion", "$100 @ 70%")
-  const book = String(o.book || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const book = cnoDiscordBook(String(o.book || '').replace(/\s*\([^)]*\)\s*$/, '').trim());
   const promo = o.boosted ? `${o.boostPct}% boost` : (o.promoLabel || '');
   const prefix = [book, promo].filter(Boolean).join(' ').replace(/[[\]]/g, '');
   const title = `${cnoShareBetTitle(o.betName, o.market)} ${o.odds}`.trim().replace(/[[\]]/g, '');
@@ -7986,7 +7988,7 @@ function cnoTwoSideShareText(d) {
   const pct2 = (x) => `${(x * 100).toFixed(2)}%`;
 
   const side = (s, odds, stake) => {
-    const book = String(s.book || '').replace(/\s*\([^)]*\)\s*$/, '');
+    const book = cnoDiscordBook(String(s.book || '').replace(/\s*\([^)]*\)\s*$/, ''));
     const title = `${s.name || ''} ${odds}`.trim().replace(/[[\]]/g, '');
     return `${book ? book + ': ' : ''}${s.url ? `**[${title}](<${s.url}>)**` : `**${title}**`} · ${money(stake)}`;
   };
@@ -8011,7 +8013,7 @@ function cnoPromoHedgeShareText(d) {
   const money = (n) => cnoFmtMoney(Math.round(n * 100) / 100).replace(/\.00$/, '');
   const signed = (o) => cnoShareSignedOdds(String(o || '').trim());
   const line = (s, odds, stake, label) => {
-    const book = String(s.book || '').replace(/\s*\([^)]*\)\s*$/, '');
+    const book = cnoDiscordBook(String(s.book || '').replace(/\s*\([^)]*\)\s*$/, ''));
     const title = `${s.name || ''} ${odds}`.trim().replace(/[[\]]/g, '');
     return `${label}${book ? ` at ${book}` : ''}: ${s.url ? `**[${title}](<${s.url}>)**` : `**${title}**`}${stake === null ? '' : ` · ${money(stake)}`}`;
   };
