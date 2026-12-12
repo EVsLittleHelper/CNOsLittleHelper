@@ -1,3 +1,5 @@
+// Problem report: this file started (diag.js lists the order the browser ran the files in)
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('filter-ui'); } catch (e) { /* ignore */ }
 // ====================================================
 // DYNAMIC FILTER UI RESTYLING & CONDITIONAL CONTROLS
 // ====================================================
@@ -88,22 +90,6 @@ function wrapField(labelText, inputEl, hintText = '', isImportant = false) {
 // ----------------------------------------------------
 // INJURY EXCLUDE SYNTAX BUILDERS
 // ----------------------------------------------------
-
-function buildExcludeInjuredSyntax(originalText, names) {
-  if (!names || names.length === 0) return originalText;
-
-  const validNames = names.filter(s => s && s.toLowerCase() !== 'player');
-  if (validNames.length === 0) return originalText;
-
-  const negativeGroup = `(${validNames.map(s => `-${s}`).join(' and ')})`;
-  const trimmed = (originalText || '').trim();
-
-  if (!trimmed) {
-    return negativeGroup;
-  }
-
-  return `(${trimmed}) and ${negativeGroup}`;
-}
 
 function buildInjectInjuredSyntax(originalText, names) {
   if (!names || names.length === 0) return originalText;
@@ -384,18 +370,18 @@ function updateExcludeInjuredCheckboxState(container = document) {
     if (!cb) return;
     const wrap = cb.closest('label') || cb.parentElement;
     if (!enabled) {
-      cb.checked = false;
-      cb.disabled = true;
+      cnoSetIf(cb, 'checked', false);
+      cnoSetIf(cb, 'disabled', true);
       if (wrap) {
-        wrap.title = disabledTip;
+        cnoSetIf(wrap, 'title', disabledTip);
         wrap.style.opacity = '0.5';
         wrap.style.cursor = 'not-allowed';
       }
       cb.style.cursor = 'not-allowed';
     } else {
-      cb.disabled = false;
+      cnoSetIf(cb, 'disabled', false);
       if (wrap) {
-        wrap.title = enabledTip;
+        cnoSetIf(wrap, 'title', enabledTip);
         wrap.style.opacity = '1.0';
         wrap.style.cursor = 'pointer';
       }
@@ -781,6 +767,8 @@ function clearAllPageFilters(container = document) {
   applySiteDefaults(container);
   // ...and the user's default boost amount (Odds Boost page)
   if (isOddsBoostPage) applyBoostDefault(true);
+  // ...and the page's default Minimum Liquidity (Arbitrage / Low Hold)
+  cnoApplyLiqDefault(true);
 }
 
 function setupFilterToggle() {
@@ -930,19 +918,18 @@ function setupFilterToggle() {
     toggleBtn = document.createElement('button');
     toggleBtn.id = 'cno-view-toggle-btn';
     toggleBtn.type = 'button';
+    toggleBtn.style.cssText = `
+      padding: 3px 10px;
+      font-size: 0.8rem;
+      font-weight: bold;
+      border-radius: 4px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0369a1;
+      cursor: pointer;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    `;
   }
-
-  toggleBtn.style.cssText = `
-    padding: 3px 10px;
-    font-size: 0.8rem;
-    font-weight: bold;
-    border-radius: 4px;
-    border: 1px solid #cbd5e1;
-    background: #ffffff;
-    color: #0369a1;
-    cursor: pointer;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
-  `;
 
   if (isClassic) cnoSetIconLabel(toggleBtn, 'enhanced', 'Switch to Enhanced Filters');
   else cnoSetIconLabel(toggleBtn, 'classic', 'Switch to Classic Filters');
@@ -1012,7 +999,7 @@ function revertToClassicView(container) {
   // restyleFilterPanel() runs every 500ms. Rebuilding the panel each time replaced the focused
   // box, which broke tabbing (and could wipe typed text), so only rebuild it once.
   if (container.dataset.cnoClassicApplied === 'true') {
-    container.classList.add('cno-ready');
+    container.classList.toggle('cno-ready', true);
     return;
   }
 
@@ -1033,7 +1020,7 @@ function revertToClassicView(container) {
   bindSelectEnterSubmits(container);
   restoreSavedBetNameContains(container);
   setupFilterToggle();
-  container.classList.add('cno-ready');
+  container.classList.toggle('cno-ready', true);
 }
 
 function removeAllTextNodes(element) {
@@ -1154,9 +1141,15 @@ function createBetNameWithExcludeInjuredField(labelText, inputEl, isImportant = 
   const wrapper = document.createElement('div');
   wrapper.className = `cno-field${isImportant ? ' cno-field-important' : ''}`;
   
+  // The label line: "Bet Name Contains" on the left, the injury filter on the right, so the text
+  // box below gets the whole width
+  const head = document.createElement('div');
+  head.className = 'cno-betname-head';
+  head.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;';
   const label = document.createElement('label');
   label.textContent = labelText;
-  wrapper.appendChild(label);
+  head.appendChild(label);
+  wrapper.appendChild(head);
 
   if (inputEl) {
     const inputRow = document.createElement('div');
@@ -1169,18 +1162,17 @@ function createBetNameWithExcludeInjuredField(labelText, inputEl, isImportant = 
     inputRow.appendChild(clearBtn);
 
     if (typeof userSettings !== 'undefined' && userSettings.enableInjuryBadges) {
-      // Two lines:   Injury Filter
-      //              [ ] Exclude   [ ] Injured Only
+      // One line:   Injury: [ ] Exclude   [ ] Injured Only
       const injuryBlock = document.createElement('div');
       injuryBlock.className = 'cno-injury-filter-block';
       injuryBlock.style.cssText = `
-        display: flex; flex-direction: column; justify-content: center; gap: 2px;
-        flex-shrink: 0; margin-left: 4px; user-select: none; line-height: 1.1;
+        display: flex; align-items: center; gap: 6px;
+        flex-shrink: 0; user-select: none; line-height: 1.1;
       `;
 
       const heading = document.createElement('div');
-      heading.textContent = 'Injury Filter';
-      heading.style.cssText = 'font-size: 0.7rem !important; font-weight: 700 !important; color: #64748b !important; text-align: center; white-space: nowrap;';
+      heading.textContent = 'Injury:';
+      heading.style.cssText = 'font-size: 0.72rem !important; font-weight: 700 !important; color: #64748b !important; white-space: nowrap;';
 
       const cbRow = document.createElement('div');
       cbRow.style.cssText = 'display: flex; align-items: center; gap: 8px; white-space: nowrap;';
@@ -1224,7 +1216,7 @@ function createBetNameWithExcludeInjuredField(labelText, inputEl, isImportant = 
       cbRow.appendChild(injuredOnly.lbl);
       injuryBlock.appendChild(heading);
       injuryBlock.appendChild(cbRow);
-      inputRow.appendChild(injuryBlock);
+      head.appendChild(injuryBlock);
     }
 
     wrapper.appendChild(inputRow);
@@ -1304,11 +1296,12 @@ function createEventAndStartTimeRow(elEvent, elTime, container = document) {
     elTime.style.cssText = 'width: 60px !important; display: inline-block;';
     const timeRow = document.createElement('div');
     timeRow.className = 'cno-field';
-    timeRow.innerHTML = `<label style="white-space: nowrap;">Start Time Constraint</label>`;
+    // CNO's "Start Time Constraint": a small box beside the event name (same wording as the phone)
+    timeRow.innerHTML = `<label style="white-space: nowrap;" title="Only games starting within this many hours from now">Within hrs</label>`;
+    elTime.title = 'Only games starting within this many hours from now';
     const timeInner = document.createElement('div');
     timeInner.style.cssText = 'display: flex; align-items: center; gap: 6px; margin-top: 2px;';
     timeInner.appendChild(elTime);
-    timeInner.insertAdjacentHTML('beforeend', '<span class="cno-hint" style="font-size:0.75rem !important; line-height: 1.1;">Hours from now</span>');
     timeRow.appendChild(timeInner);
     row.appendChild(timeRow);
   }
@@ -1380,7 +1373,7 @@ function restyleFilterPanel() {
       container.innerHTML = container.dataset.originalHTML;
       delete container.dataset.restyled;
     }
-    container.classList.add('cno-ready');
+    container.classList.toggle('cno-ready', true);
     return;
   }
 
@@ -1400,7 +1393,7 @@ function restyleFilterPanel() {
     updateExcludeInjuredCheckboxState(container);
     updateTop25CheckboxState(container);
     restoreSavedBetNameContains(container);
-    container.classList.add('cno-ready');
+    container.classList.toggle('cno-ready', true);
     return;
   }
 
@@ -1433,7 +1426,7 @@ function restyleFilterPanel() {
   const elHedgeBookIsMain = getEl('CheckBoxHedgeBook_IsMain');
 
   if (!isGamesPage && !elSportsbook) {
-    container.classList.add('cno-ready');
+    container.classList.toggle('cno-ready', true);
     return;
   }
 
@@ -1442,6 +1435,7 @@ function restyleFilterPanel() {
     style.id = 'cno-grid-styles';
     style.textContent = `
       #ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > div:nth-child(3) .accordionContent:not(.cno-ready),
+      #ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > .accordionContent:nth-child(3):not(.cno-ready),
       #cno-markets-filter-wrapper:not(.cno-ready),
       #cno-games-filter-wrapper:not(.cno-ready) {
         visibility: hidden !important;
@@ -1450,7 +1444,8 @@ function restyleFilterPanel() {
       .cno-hide-boost { display: none !important; }
       .cno-filter-grid {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        /* The Event/Market/Bet card (2nd) gets the room: its text boxes were squeezed at laptop widths */
+        grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.3fr) minmax(0, 1.07fr) minmax(0, 0.83fr);
         gap: 8px;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         padding: 4px;
@@ -1459,6 +1454,10 @@ function restyleFilterPanel() {
       }
       .cno-filter-grid-2col { grid-template-columns: repeat(2, 1fr) !important; }
       .cno-filter-grid-3col { grid-template-columns: repeat(3, 1fr) !important; }
+      /* Narrower windows (laptops at 125-150% zoom): two cards per row instead of four squeezed ones */
+      @media (max-width: 1150px) {
+        html:not(.lh-mobile) .cno-filter-grid:not(.cno-filter-grid-2col):not(.cno-filter-grid-3col) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+      }
       .cno-card {
         background: #ffffff;
         border: 1px solid #e2e8f0;
@@ -1512,7 +1511,7 @@ function restyleFilterPanel() {
       }
       .cno-event-time-row {
         display: grid;
-        grid-template-columns: 2fr 1fr;
+        grid-template-columns: minmax(0, 1fr) auto;
         gap: 8px;
         align-items: start;
       }
@@ -1592,7 +1591,7 @@ function restyleFilterPanel() {
     bindUpdateSubmitListeners(container);
     restoreSavedBetNameContains(container);
     container.dataset.restyled = "true";
-    container.classList.add('cno-ready');
+    container.classList.toggle('cno-ready', true);
     return;
   }
 
@@ -1653,11 +1652,11 @@ function restyleFilterPanel() {
       elMaxHours.style.cssText = 'width: 60px !important; display: inline-block;';
       const timeRow = document.createElement('div');
       timeRow.className = 'cno-field';
-      timeRow.innerHTML = `<label style="white-space: nowrap;">Start Time Constraint</label>`;
+      timeRow.innerHTML = `<label style="white-space: nowrap;" title="Only games starting within this many hours from now">Within hrs</label>`;
+      elMaxHours.title = 'Only games starting within this many hours from now';
       const timeInner = document.createElement('div');
       timeInner.style.cssText = 'display: flex; align-items: center; gap: 6px; margin-top: 2px;';
       timeInner.appendChild(elMaxHours);
-      timeInner.insertAdjacentHTML('beforeend', '<span class="cno-hint" style="font-size:0.75rem !important; line-height: 1.1;">Hours from now</span>');
       timeRow.appendChild(timeInner);
       rowMkt.appendChild(timeRow);
     }
@@ -1681,7 +1680,7 @@ function restyleFilterPanel() {
     bindUpdateSubmitListeners(container);
     restoreSavedBetNameContains(container);
     container.dataset.restyled = "true";
-    container.classList.add('cno-ready');
+    container.classList.toggle('cno-ready', true);
     return;
   }
 
@@ -1724,7 +1723,7 @@ function restyleFilterPanel() {
 
     const liqResultRow = document.createElement('div');
     liqResultRow.className = 'cno-row-2col';
-    if (elMinLiq) liqResultRow.appendChild(wrapField('Minimum Liquidity', elMinLiq));
+    if (elMinLiq) liqResultRow.appendChild(cnoWithLiqDefaultLinks(wrapField('Minimum Liquidity', elMinLiq)));
     if (elMaxResults) liqResultRow.appendChild(wrapField('Result Count', elMaxResults));
     cardArb2.appendChild(liqResultRow);
 
@@ -1765,7 +1764,7 @@ function restyleFilterPanel() {
     bindUpdateSubmitListeners(container);
     restoreSavedBetNameContains(container);
     container.dataset.restyled = "true";
-    container.classList.add('cno-ready');
+    container.classList.toggle('cno-ready', true);
     return;
   }
 
@@ -1807,7 +1806,7 @@ function restyleFilterPanel() {
     pointsRow.appendChild(wrapField('Max Bet Points', elMaxPoints));
     cardLH3.appendChild(pointsRow);
 
-    if (elMinLiq) cardLH3.appendChild(wrapField('Minimum Liquidity', elMinLiq));
+    if (elMinLiq) cardLH3.appendChild(cnoWithLiqDefaultLinks(wrapField('Minimum Liquidity', elMinLiq)));
 
     const inlineCheckRow = document.createElement('div');
     inlineCheckRow.className = 'cno-row-inline';
@@ -1872,7 +1871,7 @@ function restyleFilterPanel() {
     bindUpdateSubmitListeners(container);
     restoreSavedBetNameContains(container);
     container.dataset.restyled = "true";
-    container.classList.add('cno-ready');
+    container.classList.toggle('cno-ready', true);
     return;
   }
 
@@ -2055,7 +2054,7 @@ function restyleFilterPanel() {
     bindUpdateSubmitListeners(container);
     restoreSavedBetNameContains(container);
     container.dataset.restyled = "true";
-    container.classList.add('cno-ready');
+    container.classList.toggle('cno-ready', true);
     return;
   }
 
@@ -2284,7 +2283,7 @@ function restyleFilterPanel() {
     bindUpdateSubmitListeners(container);
     restoreSavedBetNameContains(container);
     container.dataset.restyled = "true";
-    container.classList.add('cno-ready');
+    container.classList.toggle('cno-ready', true);
     return;
   }
 
@@ -2498,7 +2497,7 @@ function restyleFilterPanel() {
   bindUpdateSubmitListeners(container);
   restoreSavedBetNameContains(container);
   container.dataset.restyled = "true";
-  container.classList.add('cno-ready');
+  container.classList.toggle('cno-ready', true);
 }
 
 
@@ -2849,7 +2848,7 @@ function createSavedFilterModal(titleHtml, width = 460, zIndex = 999999) {
     border-radius: 8px;
     width: ${width}px;
     max-width: 90vw;
-    max-height: 80vh;
+    max-height: 80%;
     display: flex;
     flex-direction: column;
     box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2);
@@ -3154,6 +3153,10 @@ function openApplyFilterModal(container) {
 
   const { modal, body, close } = createSavedFilterModal(`${cnoIconSvg('apply', 17)} Apply Filters`, 480);
   modal.id = 'cno-apply-filter-modal';
+  // Phone layout: a sheet from the bottom (content.css), and no keyboard until the search box is
+  // tapped, so the saved filters are in view right away
+  const onPhone = typeof lhMobileOn === 'function' && lhMobileOn();
+  if (onPhone) modal.classList.add('cno-sf-sheet');
 
   const searchInput = document.createElement('input');
   searchInput.type = 'text';
@@ -3161,6 +3164,7 @@ function openApplyFilterModal(container) {
   searchInput.style.cssText = SAVED_FILTER_INPUT_CSS;
 
   const resultsBox = document.createElement('div');
+  resultsBox.className = 'cno-sf-results';
   resultsBox.style.cssText = `
     flex: 1;
     min-height: 120px;
@@ -3189,7 +3193,7 @@ function openApplyFilterModal(container) {
   let page = {};
 
   const hint = document.createElement('div');
-  hint.textContent = 'Right-click a filter to rename it.';
+  hint.textContent = onPhone ? 'Press and hold a filter to rename it.' : 'Right-click a filter to rename it.';
   hint.style.cssText = 'font-size:0.75rem; color:#94a3b8; margin-top:-6px;';
   body.insertBefore(hint, resultsBox);
 
@@ -3209,7 +3213,7 @@ function openApplyFilterModal(container) {
           writeSavedFilters(all, () => {
             page = pg;
             render();
-            searchInput.focus();
+            if (!onPhone) searchInput.focus();
           });
         };
 
@@ -3242,7 +3246,7 @@ function openApplyFilterModal(container) {
         writeSavedFilters(all, () => {
           delete page[name];
           render();
-          searchInput.focus();
+          if (!onPhone) searchInput.focus();
         });
       });
     }, true);
@@ -3299,13 +3303,35 @@ function openApplyFilterModal(container) {
         if (entry) openSavedFilterTransferModal(name, entry.selections || {}, pageKey);
       });
 
+      let pressT = null, pressed = false;
       row.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (pressed) return; // the press-and-hold below already opened it
         showSavedFilterContextMenu(e.clientX, e.clientY, [
           { label: 'Rename', icon: 'edit', onClick: () => renameByName(name) }
         ]);
       });
+      // Phone: press and hold opens the same menu (iPhone browsers never send a right-click)
+      if (onPhone) {
+        row.style.webkitTouchCallout = 'none';
+        row.style.userSelect = 'none';
+        row.addEventListener('touchstart', (e) => {
+          pressed = false;
+          const t = e.touches[0];
+          clearTimeout(pressT);
+          pressT = setTimeout(() => {
+            pressed = true;
+            showSavedFilterContextMenu(t.clientX, t.clientY, [
+              { label: 'Rename', icon: 'edit', onClick: () => renameByName(name) }
+            ]);
+          }, 550);
+        }, { passive: true });
+        const cancel = () => clearTimeout(pressT);
+        row.addEventListener('touchmove', cancel, { passive: true });
+        row.addEventListener('touchcancel', cancel);
+        row.addEventListener('touchend', (e) => { cancel(); if (pressed) e.preventDefault(); }); // no apply after a hold
+      }
 
       row.appendChild(nameBtn);
       row.appendChild(transferBtn);
@@ -3331,7 +3357,7 @@ function openApplyFilterModal(container) {
   });
 
   document.body.appendChild(modal);
-  searchInput.focus();
+  if (!onPhone) searchInput.focus();
 }
 
 const SAVED_FILTER_PAGES = [
@@ -3727,6 +3753,35 @@ window.addEventListener('scroll', cnoHideUpdateHint, true);
 
 const EVENT_FILTER_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" style="display:block;"><path d="M3 4h18l-7 8.5V20l-4-2v-5.5L3 4z"/></svg>`;
 
+// "Exclude this …" (desktop): a funnel crossed out, red
+const EXCLUDE_FILTER_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" style="display:block;" aria-hidden="true"><path d="M3 4h18l-7 8.5V20l-4-2v-5.5L3 4z" fill="currentColor"/><path d="M3 21L21 3" stroke="#fff" stroke-width="4"/><path d="M3 21L21 3" stroke="currentColor" stroke-width="2"/></svg>`;
+
+// Add "and -VALUE" to a text filter box and run Update. The box's current text is wrapped in
+// parentheses the first time; later excludes are just added to the end, so it doesn't nest:
+//   Lakers  ->  (Lakers) and -"Moneyline"  ->  (Lakers) and -"Moneyline" and -"Spread"
+// An empty box gets just -VALUE. Top 25 / Injured Only keep working (they read the box's text).
+function cnoAddExcludeAndUpdate(suffix, token) {
+  const el = document.querySelector(`[id$="${suffix}"]`);
+  if (!el || !token) return;
+  const cur = String(el.value || '').trim();
+  if (cur && (` ${cur} `).includes(` -${token} `)) { showSavedFilterToast('Already excluded.'); return; }
+  let next;
+  if (!cur) next = `-${token}`;
+  else if (/^-/.test(cur) || /^\(.*\) and -/.test(cur)) next = `${cur} and -${token}`;
+  else next = `(${cur}) and -${token}`;
+  el.value = next;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  triggerFilterUpdate(getFilterAccordionContainer() || document);
+}
+function cnoExcludeBtn(title, onClick) {
+  const btn = createHoverFilterBtn(title, onClick, EXCLUDE_FILTER_ICON_SVG);
+  btn.classList.add('cno-exclude-btn');
+  btn.style.color = '#dc2626';
+  btn.addEventListener('mouseover', () => { btn.style.background = '#fee2e2'; });
+  return btn;
+}
+const cnoExcludeOn = () => !(typeof lhMobileOn === 'function' && lhMobileOn()); // desktop only
+
 function getCleanEventText(link) {
   const clone = link.cloneNode(true);
   clone.querySelectorAll('.cno-ap-rank, .cno-weather-badge, .cno-injury-badge, .cno-badge, .cno-event-filter-btn, .cno-hover-tray').forEach(el => el.remove());
@@ -3767,6 +3822,7 @@ function getHoverTray(cell) {
 }
 
 function processEventFilterIcons() {
+  if (cnoTableCovered()) return;
   if (!document.querySelector('[id$="TextBoxEventNameContains"]')) return;
 
   document.querySelectorAll('a[href*="game.aspx"]').forEach(link => {
@@ -3794,8 +3850,11 @@ function processEventFilterIcons() {
       applyEventFilter(getCleanEventText(link));
     });
 
-    if (tableCell) getHoverTray(tableCell).appendChild(btn);
-    else link.insertAdjacentElement('afterend', btn);
+    if (tableCell) {
+      const tray = getHoverTray(tableCell);
+      if (cnoExcludeOn()) tray.appendChild(cnoExcludeBtn('Exclude this event', () => cnoAddExcludeAndUpdate('TextBoxEventNameContains', `"${getCleanEventText(link)}"`)));
+      tray.appendChild(btn);
+    } else link.insertAdjacentElement('afterend', btn);
   });
 }
 
@@ -3826,7 +3885,7 @@ function getListTableColumns(table) {
 }
 function cnoListColsFrom(table) {
   const cols = { sport: -1, league: -1, market: -1, betName: -1, sportsbook: -1, odds: -1, fairOdds: -1 };
-  const ths = Array.from(table.querySelectorAll('thead th'));
+  const ths = Array.from(cnoHeadThs(table));
   ths.forEach((th, i) => {
     const txt = th.textContent.replace(/\s+/g, ' ').trim().toLowerCase();
     if (!txt || txt.startsWith('hedge')) return;
@@ -3940,7 +3999,7 @@ function createHoverFilterBtn(title, onClick, iconSvg = EVENT_FILTER_ICON_SVG) {
 }
 
 function processCellFilterIcons() {
-  if (!isCnoListPage()) return;
+  if (!isCnoListPage() || cnoTableCovered()) return;
   const table = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
   if (!table) return;
 
@@ -3977,6 +4036,9 @@ function processCellFilterIcons() {
     if (hasMarket) {
       const cell = cells[cols.market];
       if (cell && !cell.querySelector('.cno-cell-filter-btn') && getCleanCellText(cell)) {
+        if (cnoExcludeOn()) getHoverTray(cell).appendChild(cnoExcludeBtn('Exclude this market', () => {
+          cnoAddExcludeAndUpdate('TextBoxMarketNameContains', `"${getCleanCellText(cell)}"`);
+        }));
         getHoverTray(cell).appendChild(createHoverFilterBtn('Filter to this market', () => {
           setTextFilterAndUpdate('TextBoxMarketNameContains', `"${getCleanCellText(cell)}"`);
         }));
@@ -3986,6 +4048,10 @@ function processCellFilterIcons() {
     if (hasBet) {
       const cell = cells[cols.betName];
       if (cell && !cell.querySelector('.cno-cell-filter-btn') && getCleanCellText(cell)) {
+        // (no quotes around the name here: CNO's exclude doesn't work on a quoted name)
+        if (cnoExcludeOn()) getHoverTray(cell).appendChild(cnoExcludeBtn('Exclude this name', () => {
+          cnoAddExcludeAndUpdate('TextBoxBetNameContains', extractBetNameForFilter(getCleanCellText(cell)));
+        }));
         getHoverTray(cell).appendChild(createHoverFilterBtn('Filter to this name', () => {
           setTextFilterAndUpdate('TextBoxBetNameContains', `"${extractBetNameForFilter(getCleanCellText(cell))}"`);
         }));
@@ -4043,7 +4109,7 @@ function getCalcRowDeviggerUrl(btn) {
   } else {
     // Promo pages with Profit Strategy = +EV have no Fair Odds column, but "EV Hit%" is the
     // devigged (fair) chance the bet wins, so the fair odds follow from it. Not on Hedge.
-    const heads = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+    const heads = Array.from(cnoHeadThs(table)).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
     if (heads.some(h => h.startsWith('hedge'))) return null;
     // Risk Free Bet, Bet and Get, Win and Get: the Devigger and Sharp FV can only show a plain
     // bet's EV%, not the promo's, so FV Devig / Sharp FV aren't offered there (Free Bet keeps them)
@@ -4056,7 +4122,7 @@ function getCalcRowDeviggerUrl(btn) {
   if (!fairOdds) return null;
 
   // Same URL format as the calc popup's "Open in Devigger" link
-  const headerTexts = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+  const headerTexts = Array.from(cnoHeadThs(table)).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
   const eventIdx = headerTexts.indexOf('event');
   const textAt = (i) => (i >= 0 && row.children[i]) ? getCleanCellText(row.children[i]) : '';
   const legOdds = cnoBuildDeviggerLegOdds(fairOdds.replace('+', ''), textAt(eventIdx), textAt(cols.market), textAt(cols.betName),
@@ -4090,47 +4156,9 @@ function getCalcRowDeviggerUrl(btn) {
   return url;
 }
 
-function showCalcDeviggerMenu(x, y, url) {
-  const existing = document.getElementById('cno-context-menu');
-  if (existing) existing.remove();
-
-  const menu = document.createElement('div');
-  menu.id = 'cno-context-menu';
-  menu.style.cssText = `
-    position: fixed; top: ${y}px; left: ${x}px;
-    background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18); z-index: 999999;
-    padding: 4px 0; min-width: 150px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  `;
-
-  const item = document.createElement('a');
-  item.href = url;
-  item.target = '_blank';
-  item.rel = 'noopener';
-  cnoSetIconLabel(item, 'devig', 'Open in Devigger', '↗');
-  item.style.cssText = 'display:block; padding:6px 12px; color:#0369a1; font-weight:600; font-size:0.8rem; text-decoration:none;';
-  item.addEventListener('mouseover', () => { item.style.background = '#f0f9ff'; });
-  item.addEventListener('mouseout', () => { item.style.background = 'none'; });
-  item.addEventListener('click', () => menu.remove());
-  menu.appendChild(item);
-
-  document.body.appendChild(menu);
-  const rect = menu.getBoundingClientRect();
-  if (rect.right > window.innerWidth) menu.style.left = `${Math.max(4, window.innerWidth - rect.width - 4)}px`;
-  if (rect.bottom > window.innerHeight) menu.style.top = `${Math.max(4, window.innerHeight - rect.height - 4)}px`;
-}
-
-function getCalcButtonFromEvent(e) {
-  const el = e.target && e.target.closest ? e.target.closest('input[type="button"]') : null;
-  if (!el || el.value !== 'Calc') return null;
-  if (!el.closest('#ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1')) return null;
-  return el;
-}
-
 function processCalcButtons() {
   if (!isCnoListPage()) return;
-  document.querySelectorAll('#ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 input[type="button"][value="Calc"]').forEach(btn => {
+  document.querySelectorAll('#ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 input[type="button"][value^="Calc"]').forEach(btn => {
     if (btn.dataset.cnoCalcReady) return;
     btn.dataset.cnoCalcReady = 'true';
     btn.classList.add('cno-calc-btn');
@@ -4319,19 +4347,19 @@ function createQrBtn(link, getBookName, getDetails = () => ({})) {
 }
 
 function processSportsbookQrButtons() {
-  if (!isCnoListPage()) return;
+  if (!isCnoListPage() || cnoTableCovered()) return;
   const table = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
   if (!table) return;
 
   // Every Sportsbook column, including "Hedge Bet Sportsbook" (only present when the page shows hedge bets)
   const bookCols = [];
-  Array.from(table.querySelectorAll('thead th')).forEach((th, i) => {
+  Array.from(cnoHeadThs(table)).forEach((th, i) => {
     if (th.textContent.replace(/\s+/g, ' ').trim().toLowerCase().includes('sportsbook')) bookCols.push(i);
   });
   if (!bookCols.length) return;
 
   // For each book column, the matching Name / Odds columns (hedge book -> hedge name/odds)
-  const headers = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+  const headers = Array.from(cnoHeadThs(table)).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
   const marketIdx = headers.findIndex(h => h === 'market');
   const findCol = (isHedge, test) => headers.findIndex(h => h.startsWith('hedge') === isHedge && test(h));
   const relatedCols = {};
@@ -4379,7 +4407,7 @@ window.addEventListener('pageshow', (e) => {
 });
 
 function getHedgeBookColumnIndex(table) {
-  const ths = Array.from(table.querySelectorAll('thead th'));
+  const ths = Array.from(cnoHeadThs(table));
   return ths.findIndex(th => {
     const txt = th.textContent.replace(/\s+/g, ' ').trim().toLowerCase();
     return txt.startsWith('hedge') && txt.includes('sportsbook');
@@ -4489,7 +4517,7 @@ function processHedgeBookFilter() {
 
   const thead = table.querySelector('thead');
   if (!thead) return;
-  const headerCount = Math.max(1, table.querySelectorAll('thead th').length);
+  const headerCount = Math.max(1, cnoHeadThs(table).length);
   const bannerCell = banner.querySelector('.cno-hedge-filter-cell');
   if (bannerCell && String(bannerCell.colSpan) !== String(headerCount)) bannerCell.colSpan = headerCount;
   if (banner.parentNode !== thead || thead.firstElementChild !== banner) {
@@ -4721,7 +4749,7 @@ function processInjuredRowExclusion() {
   if (!active) {
     document.querySelectorAll('.cno-injured-hidden').forEach(el => el.classList.remove('cno-injured-hidden'));
   } else {
-    const ths = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+    const ths = Array.from(cnoHeadThs(table)).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
     const leagueIdx = ths.findIndex(h => h === 'league');
     const nameIdx = getListTableColumns(table).betName;
 
@@ -4752,7 +4780,7 @@ function processUnusedExtraColumn() {
   const table = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
   if (!table) return;
 
-  const ths = Array.from(table.querySelectorAll('thead th'));
+  const ths = Array.from(cnoHeadThs(table));
   const idx = ths.findIndex(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase() === 'extra');
   if (idx === -1) return;
 
@@ -5292,7 +5320,7 @@ function isMainTableModern() {
 }
 
 function getMainTableRoles(table) {
-  const ths = Array.from(table.querySelectorAll('thead th'));
+  const ths = Array.from(cnoHeadThs(table));
   return ths.map(th => {
     const h = th.textContent.replace(/\s+/g, ' ').trim().toLowerCase();
     if (h === 'calc') return 'calc';
@@ -5332,9 +5360,9 @@ function ensureMainTableSwitch(table, modern) {
     });
   }
   cnoSetIconLabel(btn, modern ? 'classic' : 'enhanced', label);
-  btn.title = modern
+  cnoSetIf(btn, 'title', modern
     ? 'Show the table the way CNO draws it (same as turning off "Restyle Results Tables" in the options)'
-    : 'Turn the restyled table back on (same as "Restyle Results Tables" in the options)';
+    : 'Turn the restyled table back on (same as "Restyle Results Tables" in the options)');
 
   // Its own line right under the filters (else just above the table)
   const acc = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion');
@@ -5405,7 +5433,7 @@ function processMainTableModern() {
   }
 
   if (typeof loadGameTablePrefs === 'function') loadGameTablePrefs(); // liquidity threshold
-  table.classList.add('lh-main');
+  table.classList.toggle('lh-main', true);
   const pad = { compact: '5px', standard: '7px', spacious: '10px' }[userSettings.mainTableDensity] || '7px';
   if (table.style.getPropertyValue('--lh-row-pad') !== pad) table.style.setProperty('--lh-row-pad', pad);
 
@@ -5415,21 +5443,21 @@ function processMainTableModern() {
   const threshold = typeof cnoGameLiqThreshold === 'number' ? cnoGameLiqThreshold : 100;
   // Nothing changed since the last pass (same rows, same text, same settings): skip the per-cell work
   const body = table.tBodies[0];
-  const mainSig = `${pad}|${threshold}|${typeof cnoFvBoostState === 'function' ? cnoFvBoostState() : ''}|${body ? body.rows.length + ':' + body.textContent.length + ':' + body.textContent : ''}|${table.tHead ? table.tHead.textContent : ''}`;
+  const mainSig = `${pad}|${threshold}|${cnoFvPopWanted() ? 'fv' : ''}|${typeof cnoFvBoostState === 'function' ? cnoFvBoostState() : ''}|${body ? body.rows.length + ':' + body.textContent.length + ':' + body.textContent : ''}|${table.tHead ? table.tHead.textContent : ''}`;
   if (table.dataset.lhMainDone === 'true' && table.lhMainSig === mainSig) return;
 
-  const fairIdx = Array.from(table.querySelectorAll('thead th')).findIndex(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase() === 'fair odds');
-  Array.from(table.querySelectorAll('thead th')).forEach((th, i) => {
+  const fairIdx = Array.from(cnoHeadThs(table)).findIndex(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase() === 'fair odds');
+  Array.from(cnoHeadThs(table)).forEach((th, i) => {
     MAIN_ROLE_CLASSES.forEach(c => th.classList.toggle(c, MAIN_ROLE_TO_CLASS[roles[i]] === c));
     th.classList.toggle('lh-fair', i === fairIdx);
   });
 
   // Shorter price headers on tables with hedge bets (display only: the header's real text is kept,
   // since other features look columns up by it)
-  const headTexts = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+  const headTexts = Array.from(cnoHeadThs(table)).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
   const hasHedge = headTexts.some(h => h.startsWith('hedge'));
   const ABBR = { 'low hold odds': 'L.H. Odds', 'hedge bet odds': 'H.B. Odds', 'promo bet odds': 'P.B. Odds' };
-  Array.from(table.querySelectorAll('thead th')).forEach((th, i) => {
+  Array.from(cnoHeadThs(table)).forEach((th, i) => {
     // No hedge bet (Profit Strategy = +EV): the one price column is just "Odds"
     const abbr = hasHedge ? ABBR[headTexts[i]]
       : (/ odds$/.test(headTexts[i]) && headTexts[i] !== 'fair odds' ? 'Odds' : null);
@@ -5445,7 +5473,7 @@ function processMainTableModern() {
 
   // EV% / HV% / ROI% (metrics) and EV Hit%: centered
   const centerCols = new Set();
-  Array.from(table.querySelectorAll('thead th')).forEach((th, i) => {
+  Array.from(cnoHeadThs(table)).forEach((th, i) => {
     const h = th.textContent.replace(/\s+/g, ' ').trim().toLowerCase();
     const center = roles[i] === 'metric' || h === 'ev hit%';
     th.classList.toggle('lh-center', center);
@@ -5499,12 +5527,20 @@ function cnoFvBoostState() {
   const v = (sel) => ((document.querySelector(sel) || {}).value || '');
   return `${t ? t.value : ''}|${v('#spanBoostPercentage input[type="text"]')}|${v('#spanBoostOdds input[type="text"]')}`;
 }
+// The Devigger / Sharp FV hover beside Calc isn't needed while the new Calc popup is on (Calc+
+// replaces it; content.css hides it) or the phone's cards cover the table
+function cnoFvPopWanted() {
+  if (cnoTableCovered()) return false;
+  try { if (typeof lhDeskCalcOn === 'function' && lhDeskCalcOn()) return false; } catch (e) { /* ignore */ }
+  return true;
+}
 function updateFvDevigPop(td) {
+  if (!cnoFvPopWanted()) return;
   const tr = td.parentNode;
   const sig = `${tr ? tr.textContent.length + ':' + tr.textContent : ''}#${cnoFvBoostState()}`;
   if (cnoFvPopSig.get(td) === sig) return;
   cnoFvPopSig.set(td, sig);
-  const btn = td.querySelector('input[type="button"][value="Calc"]');
+  const btn = td.querySelector('input[type="button"][value^="Calc"]');
   const url = btn && typeof getCalcRowDeviggerUrl === 'function' ? getCalcRowDeviggerUrl(btn) : null;
   let pop = td.querySelector('.cno-fv-pop');
   if (!url) {
@@ -5535,7 +5571,7 @@ document.addEventListener('mouseover', (e) => {
   if (!td) return;
   // Moving around inside the same cell: already set up for this hover
   if (e.relatedTarget && td.contains(e.relatedTarget)) return;
-  const btn = td.querySelector('input[type="button"][value="Calc"]');
+  const btn = td.querySelector('input[type="button"][value^="Calc"]');
   const pop = td.querySelector('.cno-fv-pop');
   if (!btn || !pop) return;
   cnoSyncSharpLink(td, btn, pop);
@@ -5560,7 +5596,7 @@ if (isCnoListPage()) {
 // clicked. Just before that, put this row's restyled cells back to the site's original text, then
 // restyle them again right after, so the popup gets exactly what it expects.
 document.addEventListener('click', (e) => {
-  const btn = e.target && e.target.closest ? e.target.closest('input[type="button"][value="Calc"]') : null;
+  const btn = e.target && e.target.closest ? e.target.closest('input[type="button"][value^="Calc"]') : null;
   if (!btn) return;
   const table = btn.closest('#ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1.lh-main');
   const row = btn.closest('tr');
@@ -5777,6 +5813,115 @@ function processBoostDefaultOnLoad() {
 }
 
 // ====================================================
+// ARBITRAGE / LOW HOLD: DEFAULT MINIMUM LIQUIDITY ("Set default | Clear" under Minimum Liquidity)
+// One default per page. On page load (and after Clear Filters) an empty box gets it; a value
+// already there (saved filter, Swap Page) is left alone. Stored as { arbitrage: '500',
+// 'low-hold': '250' }; kept in backups and Export (Little Helper settings).
+// ====================================================
+const CNO_LIQ_DEFAULT_KEY = 'cno_default_min_liq';
+let cnoLiqDefaults = {};
+let cnoLiqDefaultLoaded = false;
+let cnoLiqDefaultAppliedOnLoad = false;
+function cnoLiqPage() {
+  const m = window.location.pathname.toLowerCase().match(/\/site\/tools\/(arbitrage|low-hold)\.aspx$/);
+  return m ? m[1] : '';
+}
+if (cnoLiqPage()) {
+  try {
+    chrome.storage.local.get([CNO_LIQ_DEFAULT_KEY], (d) => {
+      const v = d && d[CNO_LIQ_DEFAULT_KEY];
+      cnoLiqDefaults = v && typeof v === 'object' ? v : {};
+      cnoLiqDefaultLoaded = true;
+      updateLiqDefaultLinks();
+    });
+  } catch (e) { cnoLiqDefaultLoaded = true; }
+}
+function cnoLiqDefault() { return String(cnoLiqDefaults[cnoLiqPage()] || '').trim(); }
+function cnoLiqBox() { return document.querySelector('[id$="TextBoxMinimumLiquidity"]'); }
+function cnoSaveLiqDefault(value, done) {
+  const page = cnoLiqPage();
+  if (!page) return;
+  const next = Object.assign({}, cnoLiqDefaults);
+  if (value) next[page] = value; else delete next[page];
+  cnoLiqDefaults = next;
+  const fin = () => { updateLiqDefaultLinks(); if (done) done(); };
+  try {
+    if (Object.keys(next).length) chrome.storage.local.set({ [CNO_LIQ_DEFAULT_KEY]: next }, fin);
+    else chrome.storage.local.remove(CNO_LIQ_DEFAULT_KEY, fin);
+  } catch (e) { fin(); }
+}
+function cnoWithLiqDefaultLinks(field) {
+  if (!cnoLiqPage() || !field) return field;
+  const label = field.querySelector('label');
+  const wrap = document.createElement('span');
+  wrap.id = 'cno-liq-default-links';
+  // To the right of the label, on the same line
+  wrap.style.cssText = 'margin-left: auto; padding-left: 8px; white-space: nowrap; font-size: 0.72rem !important; font-weight: 500 !important; color: #94a3b8 !important; text-transform: none; letter-spacing: 0;';
+  const mk = (text, title, onClick) => {
+    const a = document.createElement('a');
+    a.href = '#';
+    a.textContent = text;
+    a.title = title;
+    a.tabIndex = -1;
+    a.style.cssText = 'color: #64748b !important; text-decoration: none; font-weight: 500 !important;';
+    a.addEventListener('mouseover', () => { a.style.textDecoration = 'underline'; });
+    a.addEventListener('mouseout', () => { a.style.textDecoration = 'none'; });
+    a.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); onClick(); });
+    return a;
+  };
+  const name = cnoLiqPage() === 'arbitrage' ? 'Arbitrage' : 'Low Hold';
+  const set = mk('Set default', `Fill in this Minimum Liquidity whenever ${name} opens`, () => {
+    const box = cnoLiqBox();
+    const value = String((box && box.value) || '').trim();
+    if (!value) { showSavedFilterToast('Enter a minimum liquidity first.'); return; }
+    cnoSaveLiqDefault(value, () => showSavedFilterToast(`Default Minimum Liquidity for ${name}: ${value}`));
+  });
+  const sep = document.createElement('span');
+  sep.textContent = ' | ';
+  sep.style.cssText = 'color: #cbd5e1 !important;';
+  const clr = mk('Clear', `Stop filling in a Minimum Liquidity on ${name}`, () => {
+    cnoSaveLiqDefault('', () => showSavedFilterToast(`${name} Minimum Liquidity default cleared.`));
+  });
+  clr.className = 'cno-liq-default-clear';
+  wrap.append(set, sep, clr);
+  if (label) { label.style.display = 'flex'; label.style.alignItems = 'baseline'; label.appendChild(wrap); } else field.insertBefore(wrap, field.firstChild);
+  setTimeout(updateLiqDefaultLinks, 0);
+  return field;
+}
+function updateLiqDefaultLinks() {
+  const clr = document.querySelector('#cno-liq-default-links .cno-liq-default-clear');
+  if (!clr) return;
+  const v = cnoLiqDefault();
+  clr.style.opacity = v ? '1' : '0.45';
+  clr.style.pointerEvents = v ? 'auto' : 'none';
+  const wrap = clr.parentNode;
+  if (wrap) wrap.title = v ? `Default: ${v}` : 'No default saved';
+}
+// Fill an empty box with the default. force: after Clear Filters (the box was just emptied)
+function cnoApplyLiqDefault(force) {
+  const box = cnoLiqBox();
+  const v = cnoLiqDefault();
+  if (!box || !v) return false;
+  if (!force && box.value.trim()) return false;
+  box.value = v;
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
+// Once per page load, after the filter panel is ready (and after any saved-filter apply)
+function processLiqDefaultOnLoad() {
+  if (cnoLiqDefaultAppliedOnLoad || !cnoLiqDefaultLoaded) return;
+  if (!cnoLiqPage()) { cnoLiqDefaultAppliedOnLoad = true; return; }
+  const container = getFilterAccordionContainer();
+  if (container && !container.classList.contains('cno-ready')) return;
+  try { if (sessionStorage.getItem(PENDING_FILTER_APPLY_KEY)) return; } catch (e) { /* ignore */ }
+  cnoLiqDefaultAppliedOnLoad = true;
+  // If CNO already returned results without it, ask again with the default filled in
+  const had = !!document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
+  if (cnoApplyLiqDefault(false) && had) triggerFilterUpdate(getFilterAccordionContainer() || document);
+  updateLiqDefaultLinks();
+}
+
+// ====================================================
 // MULTI-LEAGUE FILTER (Market Parameters)
 // Pick several leagues; rows from other leagues are hidden (CNO's results aren't changed).
 // Only usable when League is "All". The choices are the League dropdown's leagues, limited to the
@@ -5966,15 +6111,15 @@ function syncMultiLeaguePicker(rebuildList = true) {
   const toggle = row.querySelector('.cno-ml-toggle');
   const summary = row.querySelector('.cno-ml-summary');
   const enabled = isAllValue(getLeagueDropdown());
-  toggle.disabled = !enabled;
+  cnoSetIf(toggle, 'disabled', !enabled);
   row.style.opacity = enabled ? '1' : '0.5';
   toggle.style.cursor = enabled ? 'pointer' : 'not-allowed';
-  toggle.title = enabled ? '' : 'Set League to "All" to pick several leagues';
+  cnoSetIf(toggle, 'title', enabled ? '' : 'Set League to "All" to pick several leagues');
   const sel = cnoMultiLeagueSelection;
   const clearBtn = row.querySelector('.cno-ml-clear');
   if (clearBtn) {
     const canClear = enabled && !!sel;
-    clearBtn.disabled = !canClear;
+    cnoSetIf(clearBtn, 'disabled', !canClear);
     clearBtn.style.opacity = canClear ? '1' : '0.45';
     clearBtn.style.cursor = canClear ? 'pointer' : 'default';
   }
@@ -5993,7 +6138,7 @@ function processMultiLeagueFilter() {
     document.querySelectorAll('.cno-league-hidden').forEach(el => el.classList.remove('cno-league-hidden'));
     return;
   }
-  const heads = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+  const heads = Array.from(cnoHeadThs(table)).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
   const leagueIdx = heads.indexOf('league');
   if (leagueIdx === -1) return;
   const keep = new Set(cnoMultiLeagueSelection.map(x => x.toLowerCase()));
@@ -6204,7 +6349,6 @@ if (window.location.pathname.toLowerCase().includes('risk-free-bet.aspx')) {
 // Not on Low Hold / hedge tables.
 // ====================================================
 
-const CNO_DEVIG_API = 'https://api.crazyninjaodds.com/api/devigger/v1/sportsbook_devigger.aspx';
 const CNO_DEVIG_METHOD_CODES = { multiplicative: 0, additive: 1, power: 2, shin: 3, worstcase: 4 };
 const CNO_DEVIG_METHOD_NAMES = { multiplicative: 'Multiplicative', additive: 'Additive', power: 'Power', shin: 'Shin', worstcase: 'Worst-case' };
 
@@ -6293,7 +6437,7 @@ function cnoSharpRowInfo(btn) {
   const row = btn.closest('tr');
   const table = btn.closest('table');
   if (!row || !table) return null;
-  const heads = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+  const heads = Array.from(cnoHeadThs(table)).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
   if (heads.some(h => h.startsWith('hedge'))) return null;
   // The Free Bet page names its columns "Free Bet Name" / "Free Bet Odds" / "Free Bet Sportsbook",
   // and the Odds Boost page "Boost Bet Name" / "Boost Bet Odds" / "Boost Bet Sportsbook"
@@ -6301,6 +6445,7 @@ function cnoSharpRowInfo(btn) {
     let i = heads.indexOf(name);
     if (i < 0) i = heads.indexOf(`free bet ${name}`);
     if (i < 0) i = heads.indexOf(`boost bet ${name}`);
+    if (i < 0) i = heads.findIndex(h => h.endsWith(` ${name}`) && !h.startsWith('hedge')); // other promo pages
     return i >= 0 ? row.children[i] : null;
   };
   const textAt = (name) => { const c = cellAt(name); return c ? getCleanCellText(c) : ''; };
@@ -6311,7 +6456,20 @@ function cnoSharpRowInfo(btn) {
   if (!set) return null;
   const gameLink = row.querySelector('a[href*="game.aspx"]');
   if (!gameLink) return null;
-  const fvUrl = getCalcRowDeviggerUrl(btn);
+  let fvUrl = getCalcRowDeviggerUrl(btn);
+  // Bet & Get / Win & Get (+EV): no Devigger link there, but your sharps can still price the bet.
+  // A plain one is made from CNO's fair win chance (EV Hit%) and the bet's odds.
+  if (!fvUrl && /\/(bet-and-get|win-and-get)\.aspx$/i.test(location.pathname)) {
+    const hit = parseFloat(textAt('ev hit%')) / 100;
+    const odds = cellAt('odds') ? extractAmericanOdds(getCleanCellText(cellAt('odds'))) : null;
+    if (hit > 0 && hit < 1 && odds) {
+      const v = Math.round(hit >= 0.5 ? -(hit / (1 - hit)) * 100 : ((1 - hit) / hit) * 100);
+      const u = new URL('http://crazyninjamike.com/Public/sportsbooks/sportsbook_devigger.aspx');
+      u.searchParams.set('LegOdds', v > 0 ? `+${v}` : String(v));
+      u.searchParams.set('FinalOdds', String(odds).replace('+', ''));
+      fvUrl = u.toString();
+    }
+  }
   if (!fvUrl) return null;
 
   // Date: the restyled cell splits it into day / time
@@ -6328,7 +6486,7 @@ function cnoSharpRowInfo(btn) {
   const cnoFair = (new URL(fvUrl).searchParams.get('LegOdds') || '').split('//')[0].trim();
   const evIdx = heads.findIndex(h => h.endsWith('ev%') && h !== 'ev hit%');
   const evText = evIdx !== -1 && row.children[evIdx] ? getCleanCellText(row.children[evIdx]) : '';
-  const evLabel = evIdx !== -1 ? Array.from(table.querySelectorAll('thead th'))[evIdx].textContent.replace(/\s+/g, ' ').trim() : '';
+  const evLabel = evIdx !== -1 ? Array.from(cnoHeadThs(table))[evIdx].textContent.replace(/\s+/g, ' ').trim() : '';
   return {
     cnoFair: cnoFair ? (/^[+-]/.test(cnoFair) ? cnoFair : `+${cnoFair}`) : '',
     cnoEv: evText,
@@ -6377,7 +6535,7 @@ function cnoSyncSharpLink(td, btn, pop) {
     link.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const b = td.querySelector('input[type="button"][value="Calc"]');
+      const b = td.querySelector('input[type="button"][value^="Calc"]');
       if (b) cnoOpenSharpPopup(b);
     });
     pop.appendChild(link);
@@ -6491,20 +6649,10 @@ function cnoBookCodeForName(name) {
 
 // ---------- devigger API ----------
 
+// Fair values are worked out on the device (cnoDevigLocalApi in config.js: CNO's four methods and
+// worst-case, checked against CNO's devigger); nothing is sent to CNO's devigger API
 function cnoDevigApi(legOdds, finalOdds, method, extra) {
-  return cnoDevigLimit(() => cnoDevigApiNow(legOdds, finalOdds, method, extra));
-}
-async function cnoDevigApiNow(legOdds, finalOdds, method, extra) {
-  const p = new URLSearchParams({ api: 'open', LegOdds: legOdds, FinalOdds: String(finalOdds).replace('+', ''), Correlation_Bool: '0', Boost_Bool: '0' });
-  p.set('DevigMethod', String(CNO_DEVIG_METHOD_CODES[method] !== undefined ? CNO_DEVIG_METHOD_CODES[method] : 4));
-  ['Multiplicative', 'Additive', 'Power', 'Shin'].forEach(m => p.set(`WorstCase_${m}`, '1'));
-  p.set('Args', 'ev_p,kelly,dm,fb_p');
-  Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
-  const res = await fetch(`${CNO_DEVIG_API}?${p.toString()}`, { cache: 'no-store' });
-  if (!res.ok) throw new Error('devigger ' + res.status);
-  const data = await res.json();
-  if (!data || !data.Final) throw new Error('devigger returned no result');
-  return data;
+  try { return Promise.resolve(cnoDevigLocalApi(legOdds, finalOdds, method, extra)); } catch (e) { return Promise.reject(e); }
 }
 
 // 0.5157 -> "-106.47", 0.4843 -> "+106.47" (HIT() rounds to whole odds, which moves the fair value a little)
@@ -6610,10 +6758,39 @@ async function cnoComputeSharp(info) {
     b.fair = d['Leg#1'] ? d['Leg#1'].FairValue : d.Final.FairValue;
   });
 
+  // Power for heavy favorites: a book whose worst-case fair odds for this side are past the start
+  // point gets worst-case blended toward power (worked out here, same math as CNO's devigger)
+  if (typeof cnoPwrSettings === 'function' && cnoPwrSettings().on) {
+    usable.forEach(b => {
+      const probs = b.cells.map(c => cnoImplied(c.odds));
+      const wc = cnoDevigLocal(probs, 'worstcase')[0];
+      const pw = cnoDevigLocal(probs, 'power')[0];
+      const bl = cnoPwrBlend(wc, pw, b.juice);
+      if (bl && bl.share > 0) { b.pwr = bl; b.fairBeforePwr = b.fair; b.fair = bl.p; }
+    });
+    const adj = usable.filter(b => b.pwr);
+    if (adj.length) {
+      const am = (p) => { const v = Math.round(cnoProbToAmericanNum(p)); return v > 0 ? `+${v}` : String(v); };
+      const tot = usable.reduce((t, b) => t + (b.share || 1 / usable.length), 0);
+      const lines = [`Power for favorites (${adj.length} of ${usable.length} sharp book${usable.length === 1 ? '' : 's'}):`]
+        .concat(adj.map(b => `${b.code}: ${Math.round(b.pwr.share * 100)}% power, worst-case ${am(b.pwr.wcP)} · power ${am(b.pwr.pwP)} → ${am(b.pwr.p)} (vig ${(b.juice * 100).toFixed(1)}%)`));
+      r.pwr = { bookCount: adj.length, text: lines.join('\n'), shares: adj.map(b => b.pwr.share) };
+      r.pwrUsable = usable;
+      r.pwrTot = tot;
+    }
+  }
+
   r.avgLeg = sides.map((_, i) => usable.length === 1 ? usable[0].cells[i].odds : `AVG(${usable.map(b => b.cells[i].odds).join(',')})`).join('/');
   if (info.set.mode !== 'weighted') {
     usable.forEach(b => { b.share = 1 / usable.length; });
     r.leg = r.avgLeg;
+    if (r.pwr) {
+      // Power-adjusted: the average of the books' fair chances, sent as one no-vig line
+      const pFair = usable.reduce((t, b) => t + b.fair, 0) / usable.length;
+      r.leg = `${cnoExactAmerican(pFair)}/${cnoExactAmerican(1 - pFair)}`;
+      r.pwrLeg = true;
+      r.juice = usable.reduce((t, b) => t + b.juice, 0) / usable.length;
+    }
   } else {
     // Weights of the usable books, scaled back up to 100%, pooled in log-odds
     const total = usable.reduce((t, b) => t + (b.setWeight > 0 ? b.setWeight : 0), 0);
@@ -6644,8 +6821,12 @@ async function cnoSharpFinals(r, extraBoostPct) {
   const calls = [cnoDevigApi(r.leg, r.finalOdds, r.method, boost)];
   if (r.mode === 'weighted' && r.usable > 1) calls.push(cnoDevigApi(r.avgLeg, r.finalOdds, r.method, boost));
   const [main, avg] = await Promise.all(calls);
+  if (r.pwr && r.pwrUsable) {
+    const tot = r.pwrUsable.reduce((t, b) => t + (b.share || 0), 0) || 1;
+    r.pwr.share = r.pwrUsable.reduce((t, b) => t + (b.share || 0) * (b.pwr ? b.pwr.share : 0), 0) / tot;
+  }
   Object.assign(r, cnoSharpFinal(main));
-  if (r.mode !== 'weighted') r.juice = r.legJuice;
+  if (r.mode !== 'weighted' && !r.pwrLeg) r.juice = r.legJuice;
   r.average = avg ? cnoSharpFinal(avg) : null;
   r.boostPct = extraBoostPct > 0 ? extraBoostPct : null;
 
@@ -6662,7 +6843,7 @@ async function cnoSharpFinals(r, extraBoostPct) {
   // Weighted: just the pooled fair odds (one number, already no-vig). The two-sided
   // "+135.38/-135.38" form made the Devigger report 0% juice. Average sets keep their AVG(...) line.
   // Average sets: each sharp book's own odds, e.g. AVGB(-123/113,-121/111) (same result as AVG)
-  const legForLink = r.mode === 'weighted' ? String(r.leg).split('/')[0] : cnoSharpAvgbLeg(r);
+  const legForLink = r.mode === 'weighted' || r.pwrLeg ? String(r.leg).split('/')[0] : cnoSharpAvgbLeg(r);
   link.searchParams.set('LegOdds', desc ? `${legForLink}     // ${desc}` : legForLink);
   link.searchParams.set('FinalOdds', String(r.finalOdds).replace('+', ''));
   ['Boost_Bool', 'Boost_Text', 'Boost_Type'].forEach(k => link.searchParams.delete(k));
@@ -6703,7 +6884,7 @@ function cnoSharpEl(tag, cls, text) {
 // The Calc button last clicked, so the Calc popup knows which row it's showing
 let cnoLastCalcBtn = null;
 document.addEventListener('click', (e) => {
-  const b = e.target && e.target.closest ? e.target.closest('input[type="button"][value="Calc"]') : null;
+  const b = e.target && e.target.closest ? e.target.closest('input[type="button"][value^="Calc"]') : null;
   if (b) cnoLastCalcBtn = b;
 }, true);
 
@@ -7048,7 +7229,14 @@ function cnoRenderSharpResult(body, r, defaults) {
     if (b.reason) pricesTd.appendChild(cnoSharpEl('div', 'cno-sharp-warn', '⚠ ' + b.reason));
     else if (b.cells.some(c => c && c.liq !== null)) pricesTd.appendChild(cnoSharpEl('div', 'cno-sharp-sub', `$${Math.min(...b.cells.map(c => c.liq || 0)).toLocaleString()} avail.`));
     tr.appendChild(pricesTd);
-    tr.appendChild(cnoSharpEl('td', 'cno-r cno-sharp-fv', b.usable && isFinite(b.fair) ? (cnoProbabilityToAmerican(b.fair) || '—') : '—'));
+    const fvTd = cnoSharpEl('td', 'cno-r cno-sharp-fv', b.usable && isFinite(b.fair) ? (cnoProbabilityToAmerican(b.fair) || '—') : '—');
+    if (b.usable && b.pwr) {
+      // Power for heavy favorites: this book's FV was blended toward power
+      const tag = cnoSharpEl('div', 'cno-sharp-sub cno-pwr-tag', cnoPwrTagText(b.pwr));
+      tag.title = cnoPwrExplain(b.pwr, b.code);
+      fvTd.appendChild(tag);
+    }
+    tr.appendChild(fvTd);
     tr.appendChild(cnoSharpEl('td', 'cno-r', b.juice !== undefined ? cnoFmtPct(b.juice) : '—'));
     const wTd = cnoSharpEl('td', 'cno-r', b.usable ? (r.mode === 'weighted' ? `${Math.round(b.share * 1000) / 10}%` : '✓') : (r.mode === 'weighted' ? '0%' : '—'));
     // The weight you set, only when it was shifted (a book was skipped)
@@ -7150,17 +7338,69 @@ function cnoShareHeaderLines(o) {
   const prefix = [book, promo].filter(Boolean).join(' ').replace(/[[\]]/g, '');
   const title = `${cnoShareBetTitle(o.betName, o.market)} ${o.odds}`.trim().replace(/[[\]]/g, '');
   const lines = [`## ${prefix ? prefix + ': ' : ''}${o.url ? `[${title}](<${o.url}>)` : title}`];
-  if (o.tagDetail) lines.push(`**${o.tagDetail}**`);
   const sub = [o.event, cnoShareWhen(o.dateText)].filter(Boolean).join(' | ');
   if (sub) lines.push(`-# ${sub}`);
   return lines;
 }
 
+// For posts priced by your sharps: CNO's EV at the odds you get and quarter Kelly (units = % of
+// bankroll), the EV linked to the Devigger with CNO's fair odds. fair / ev / kellyFull can be passed
+// in (bet slip promos).
+function cnoShareCnoLine(cnoFair, finalOdds, url, given) {
+  const abbr = cnoDevigMethodAbbrev();
+  let fair = cnoFair, ev, kellyFull;
+  if (given) ({ fair, ev, kellyFull } = given);
+  else {
+    const df = cnoFair ? americanToDecimal(String(cnoFair).replace('+', '')) : null;
+    const d = finalOdds ? americanToDecimal(String(finalOdds).replace('+', '')) : null;
+    if (!df || !d) return '';
+    ev = d / df - 1;
+    kellyFull = ev > 0 ? ev / (d - 1) * 100 : 0;
+  }
+  if (!fair || !isFinite(ev)) return '';
+  // Free bet: the comparison is CNO's conversion, no QK
+  if (given && given.conv) {
+    const cv = `${(ev * 100).toFixed(1)}%`;
+    return `-# \u2800\u2800*(CNO${abbr ? ' ' + abbr : ''} Comparison: ${url ? `[${cv}](<${url}>)` : cv} conversion)*`;
+  }
+  const evTxt = `${ev > 0 ? '+' : ''}${(ev * 100).toFixed(1)}%`;
+  const qk = kellyFull > 0 ? `${(kellyFull / 4).toFixed(2)}u` : 'no bet';
+  // Small italic line right under "Odds: …; EV: …" (indented with blank braille characters, which
+  // Discord keeps):  -# ⠀⠀*(CNO LW-WC Comparison: EV [+2.5%](<link>) · QK 0.20u)*
+  return `-# \u2800\u2800*(CNO${abbr ? ' ' + abbr : ''} Comparison: EV ${url ? `[${evTxt}](<${url}>)` : evTxt} · QK ${qk})*`;
+}
+
+// Small line under the fair odds:  -# Kelly: Full 27.07u · ½ 13.54u · ¼ 6.77u · FB 88.0%
 function cnoShareKelly(fullUnits, fbText) {
   const k = fullUnits > 0 ? fullUnits : 0;
   return k > 0
-    ? `(Full=${k.toFixed(2)}u, 1/2=${(k / 2).toFixed(2)}u, 1/4=${(k / 4).toFixed(2)}u, FB = ${fbText})`
-    : `(No Kelly bet; FB = ${fbText})`;
+    ? `-# Kelly: Full ${k.toFixed(2)}u · ½ ${(k / 2).toFixed(2)}u · ¼ ${(k / 4).toFixed(2)}u · FB ${fbText}`
+    : `-# Kelly: no bet · FB ${fbText}`;
+}
+
+// The big line under the heading:  # 61.4% EV / QK 6.77u  (free bets: # 77.4% conversion)
+function cnoShareHeadline(ev, kellyFull, opts = {}) {
+  if (!isFinite(ev)) return '';
+  const pct = `${(ev * 100).toFixed(1)}%`;
+  if (opts.conversion) return `# ${pct} conversion`;
+  if (opts.noKelly) return `# ${pct} EV`;
+  return `# ${pct} EV / QK ${kellyFull > 0 ? `${(kellyFull / 4).toFixed(2)}u` : '0u'}`;
+}
+// A small indented note under the headline: "**using 70% conversion*", "*boosted to +343*"
+function cnoShareNote(text) {
+  return text ? `-# \u2800\u2800${text}` : '';
+}
+// "**Sharps FV** +760 (11.6% to hit) · CNO LW-WC FV +786 (11.3% to hit)"
+function cnoShareFvLine(label, fair, p, cnoFair) {
+  const pct1 = (x) => `${(x * 100).toFixed(1)}%`;
+  const abbr = cnoDevigMethodAbbrev();
+  const cnoName = `CNO${abbr ? ' ' + abbr : ''}`;
+  let line = `**${label || cnoName} FV** ${fair}${isFinite(p) ? ` (${pct1(p)} to hit)` : ''}`;
+  if (label && cnoFair) {
+    const d = americanToDecimal(String(cnoFair).replace('+', ''));
+    line += ` · ${cnoName} FV ${cnoShareSignedOdds(cnoFair)}${d ? ` (${pct1(1 / d)} to hit)` : ''}`;
+  }
+  return line;
 }
 
 function cnoShareFooterLines(deviggerUrl) {
@@ -7196,7 +7436,11 @@ function cnoSharpShareText(r) {
     book: info.bookName, betName: info.betName, market: info.market, odds, boosted, boostPct: r.boostPct,
     url: info.betUrl, event: info.event, dateText: info.dateText
   });
-  lines.push('', `Odds: ${boosted ? `${odds} boosted to ${boosted}` : odds}; **EV: ${pct1(r.ev)}**`, '');
+  lines.push(cnoShareHeadline(r.ev, r.kellyFull));
+  if (boosted) lines.push(cnoShareNote(`*boosted to ${boosted}*`));
+  const cnoLine = cnoShareCnoLine(info.cnoFair, boosted || odds, info.fvUrl);
+  if (cnoLine) lines.push(cnoLine);
+  lines.push('');
 
   // The sharp books
   const weighted = r.mode === 'weighted';
@@ -7217,10 +7461,8 @@ function cnoSharpShareText(r) {
   });
   lines.push('');
 
-  const parts = [`FV: ${am(r.fair)} (${pct1(r.fair)})`];
-  if (info.cnoFair) { const abbr = cnoDevigMethodAbbrev(); parts.push(`CNO${abbr ? ' ' + abbr : ''} FV: ${info.cnoFair}`); }
-  parts.push(cnoShareKelly(r.kellyFull, pct1(r.fb)));
-  lines.push(parts.join('; '));
+  lines.push(cnoShareFvLine('Sharps', am(r.fair), r.fair, info.cnoFair));
+  lines.push(cnoShareKelly(r.kellyFull, pct1(r.fb)));
   return lines.concat(cnoShareFooterLines(r.deviggerUrl)).join('\n');
 }
 
@@ -7236,7 +7478,7 @@ function cnoSharpShareText(r) {
 function cnoDevigMethodAbbrev() {
   const table = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
   if (table) {
-    for (const th of table.querySelectorAll('thead th')) {
+    for (const th of cnoHeadThs(table)) {
       const m = th.textContent.replace(/\s+/g, ' ').trim().match(/^(\S+)\s+EV%$/i);
       if (m) return m[1];
     }
@@ -7310,12 +7552,14 @@ function cnoCalcShareText(d) {
   const promo = cnoCalcPromoInfo(d);
   if (promo) {
     const lines = cnoShareHeaderLines({
-      book: d.book, betName: d.betName, market: d.market, odds, promoLabel: promo.short, tagDetail: promo.detail,
+      book: d.book, betName: d.betName, market: d.market, odds, promoLabel: promo.short,
       url: d.betUrl, event: d.event, dateText: d.dateText
     });
-    const abbr = cnoDevigMethodAbbrev();
-    lines.push('', `Odds: ${odds}; **${promo.label === 'Free Bet' ? `Free bet: ${promo.ev} conversion` : `${promo.label} EV: ${promo.ev}`}**`, '');
-    lines.push(`**CNO${abbr ? ' ' + abbr : ''}** FV: ${cnoShareSignedOdds(d.fairOdds)} (${pct1(p)})`);
+    const pev = parseFloat(promo.ev) / 100;
+    lines.push(isFinite(pev) ? cnoShareHeadline(pev, 0, promo.label === 'Free Bet' ? { conversion: true } : { noKelly: true })
+      : `# ${promo.ev} ${promo.label === 'Free Bet' ? 'conversion' : 'EV'}`);
+    if (promo.detail) lines.push(cnoShareNote(`**${/conversion/i.test(promo.detail) ? 'using ' : ''}${promo.detail}*`));
+    lines.push('', cnoShareFvLine('', cnoShareSignedOdds(d.fairOdds), p));
     return lines.concat(cnoShareFooterLines(d.deviggerUrl)).join('\n');
   }
 
@@ -7323,9 +7567,9 @@ function cnoCalcShareText(d) {
     book: d.book, betName: d.betName, market: d.market, odds, boosted, boostPct,
     url: d.betUrl, event: d.event, dateText: d.dateText
   });
-  lines.push('', `Odds: ${boosted ? `${odds} boosted to ${boosted}` : odds}; **EV: ${pct1(ev)}**`, '');
-  const abbr = cnoDevigMethodAbbrev();
-  lines.push(`**CNO${abbr ? ' ' + abbr : ''}** FV: ${cnoShareSignedOdds(d.fairOdds)} (${pct1(p)}); ${cnoShareKelly(kelly, pct1(fb))}`);
+  lines.push(cnoShareHeadline(ev, kelly));
+  if (boosted) lines.push(cnoShareNote(`*boosted to ${boosted}*`));
+  lines.push('', cnoShareFvLine('', cnoShareSignedOdds(d.fairOdds), p), cnoShareKelly(kelly, pct1(fb)));
   return lines.concat(cnoShareFooterLines(d.deviggerUrl)).join('\n');
 }
 
@@ -7351,9 +7595,9 @@ function processRowStriping() {
       want = i % 2 === 0 ? 'lh-stripe-a' : 'lh-stripe-b';
       i++;
     }
-    if (want !== 'lh-stripe-a') r.classList.remove('lh-stripe-a');
-    if (want !== 'lh-stripe-b') r.classList.remove('lh-stripe-b');
-    if (want && !r.classList.contains(want)) r.classList.add(want);
+    // toggle(name, on) leaves the row alone when it already matches (remove/add would rewrite it every pass)
+    r.classList.toggle('lh-stripe-a', want === 'lh-stripe-a');
+    r.classList.toggle('lh-stripe-b', want === 'lh-stripe-b');
   });
 }
 
@@ -7609,7 +7853,7 @@ function processEventInjuryIcons() {
   if (!table) return;
   const on = typeof userSettings === 'undefined' || userSettings.enableInjuryBadges !== false;
   if (!on) { table.querySelectorAll('.cno-injury-list-btn').forEach(b => b.remove()); return; }
-  const heads = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+  const heads = Array.from(cnoHeadThs(table)).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
   const leagueIdx = heads.indexOf('league');
   const eventIdx = heads.indexOf('event');
   if (leagueIdx === -1 || eventIdx === -1) return;
@@ -7643,7 +7887,7 @@ document.addEventListener('mousedown', (e) => {
 function cnoOpenInjuryPopup(btn, row, league) {
   cnoCloseInjuryPopup();
   const table = row.closest('table');
-  const heads = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+  const heads = Array.from(cnoHeadThs(table)).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
   const cellAt = (name) => { const i = heads.indexOf(name); return i >= 0 ? row.children[i] : null; };
   const eventCell = cellAt('event');
   const link = eventCell && eventCell.querySelector('a');
@@ -7759,12 +8003,13 @@ function processRowPopupsStillValid() {
 
 function processCalcBookLinks() {
   const btn = cnoLastCalcBtn && cnoLastCalcBtn.isConnected ? cnoLastCalcBtn : null;
-  const spans = Array.from(document.querySelectorAll('span[id^="PopupCalc"][id$="SportsbookSite"]')).filter(s => s.offsetParent !== null);
-  if (!btn || !spans.length) return;
+  if (!btn) return; // no Calc opened yet (checked first: measuring what's on screen costs a layout)
+  const spans = cnoQueryAllCached('span[id^="PopupCalc"][id$="SportsbookSite"]').filter(s => s.offsetParent !== null);
+  if (!spans.length) return;
   const row = btn.closest('tr');
   const table = btn.closest('table');
   if (!row || !table) return;
-  const heads = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+  const heads = Array.from(cnoHeadThs(table)).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
   const bookCol = heads.findIndex(h => h.includes('sportsbook') && !h.startsWith('hedge'));
   const hedgeCol = heads.findIndex(h => h.includes('sportsbook') && h.startsWith('hedge'));
   const nameCol = (hedge) => heads.findIndex(h => h.startsWith('hedge') === hedge && (h === 'bet name' || h === 'bet' || h.endsWith(' name')));
@@ -8092,7 +8337,9 @@ function cnoPromoHedgeShareText(d) {
 // ====================================================
 
 function cnoCalcTwoSides() {
-  const spans = Array.from(document.querySelectorAll('span[id^="PopupCalc"][id$="SportsbookSite"]')).filter(s => s.offsetParent !== null);
+  const all = cnoQueryAllCached('span[id^="PopupCalc"][id$="SportsbookSite"]');
+  if (all.length < 2) return null; // a one-bet popup (checked before measuring what's on screen)
+  const spans = all.filter(s => s.offsetParent !== null);
   if (spans.length < 2) return null;
   const table = spans[0].closest('table');
   if (!table || spans[1].closest('table') !== table) return null;
@@ -8219,3 +8466,6 @@ window.addEventListener('keydown', (e) => {
   const close = panel.querySelector('[id$="btnClose"]') || document.querySelector('[id$="btnClose"]');
   if (close) { e.preventDefault(); close.click(); }
 }, true);
+
+// Problem report: this file ran to the end
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('filter-ui end'); } catch (e) { /* ignore */ }

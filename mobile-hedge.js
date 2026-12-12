@@ -1,3 +1,5 @@
+// Problem report: this file started (diag.js lists the order the browser ran the files in)
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('mobile-hedge'); } catch (e) { /* ignore */ }
 // ====================================================
 // PHONE LAYOUT: TWO-BET AND PROMO PAGES (Arbitrage, Low Hold, Free Bet, Odds Boost)
 // Rows with a hedge bet (Arbitrage, Low Hold, a Hedge profit strategy) are cards with both bets;
@@ -18,8 +20,6 @@ const LH_PAGE_LABELS = {
 };
 // Pages whose calc sheet uses CNO's own calc
 function lhPromoPage() { return /^(free-bet-converter|odds-boost|risk-free-bet|bet-and-get|win-and-get)$/.test(lhHedgePage()); }
-// Risk Free Bet / Bet & Get / Win & Get: a wager and a reward
-function lhRewardPage() { return /^(risk-free-bet|bet-and-get|win-and-get)$/.test(lhHedgePage()); }
 // The promo bet's starting amount: the filter's Wager when it's set, else the last one used here, else $100
 function lhPromoStartWager() {
   if (/^(risk-free-bet|win-and-get)$/.test(lhHedgePage())) { // Bet & Get's reward is a % of any wager
@@ -36,6 +36,7 @@ const lhHedgeRows = new WeakMap(); // card -> its table row
 let lhHedgeSig = '';
 let lhHedgeLoaded = false; // CNO has returned results at least once (an empty list is then real)
 
+try {
 (function lhHedgeWatchLoad() {
   if (!lhHedgePage()) return;
   let hooked = false;
@@ -61,6 +62,7 @@ let lhHedgeLoaded = false; // CNO has returned results at least once (an empty l
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
   document.addEventListener('lh-cno-end', () => { lhHedgeLoaded = true; }); // page-bridge.js
 })();
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile-hedge:41', e); }
 
 // CNO's message in place of results ("Please select a Boost Type...", "Reward textbox cannot be empty")
 function lhHedgeError() {
@@ -227,8 +229,9 @@ function lhBuildSingleCard(row, info) {
 
 // "NFL: Eagles @ Cardinals  Sun 1:00 PM" (full event where it fits; lhFitCardEvents decides)
 function lhCardGameLine(info) {
-  const short = (typeof cnoAbbreviateEvent === 'function' ? cnoAbbreviateEvent(info.event, info.league) : '') || info.event;
-  const full = String(info.event || '').replace(/\(#\d+\)/g, '').replace(/\s+/g, ' ').trim() || short;
+  const ap = cnoApEventPair(info.event, info.league); // with AP ranks for college games
+  const short = ap.short || info.event;
+  const full = ap.full || short;
   const lg = lhShortLeague(info.league);
   const game = lhEl('div', 'lh-card-sub lh-card-game');
   const evEl = lhEl('span', 'lh-card-event', lg && full ? `${lg}: ${full}` : (lg || full));
@@ -236,7 +239,7 @@ function lhCardGameLine(info) {
   evEl.dataset.short = lg && short ? `${lg}: ${short}` : (lg || short);
   game.appendChild(evEl);
   const when = [info.when.day, info.when.time].filter(Boolean).join(' ');
-  if (when) game.appendChild(lhEl('span', `lh-card-when${info.when.day && info.when.day !== 'Today' ? ' lh-not-today' : ''}`, when));
+  if (when) game.appendChild(lhEl('span', `lh-card-when${cnoWhenDayClass(info.when)}`, when));
   return game;
 }
 
@@ -254,8 +257,9 @@ function lhBuildHedgeCard(row, info) {
 
   const main = lhEl('div', 'lh-card-main');
   if (info.market) main.appendChild(lhEl('div', 'lh-card-sub lh-card-mkt lh-hcard-mkt', info.market));
-  const short = (typeof cnoAbbreviateEvent === 'function' ? cnoAbbreviateEvent(info.event, info.league) : '') || info.event;
-  const full = String(info.event || '').replace(/\(#\d+\)/g, '').replace(/\s+/g, ' ').trim() || short;
+  const ap = cnoApEventPair(info.event, info.league); // with AP ranks for college games
+  const short = ap.short || info.event;
+  const full = ap.full || short;
   const lg = lhShortLeague(info.league);
   const game = lhEl('div', 'lh-card-sub lh-card-game');
   const evEl = lhEl('span', 'lh-card-event', lg && full ? `${lg}: ${full}` : (lg || full));
@@ -263,7 +267,7 @@ function lhBuildHedgeCard(row, info) {
   evEl.dataset.short = lg && short ? `${lg}: ${short}` : (lg || short);
   game.appendChild(evEl);
   const when = [info.when.day, info.when.time].filter(Boolean).join(' ');
-  if (when) game.appendChild(lhEl('span', `lh-card-when${info.when.day && info.when.day !== 'Today' ? ' lh-not-today' : ''}`, when));
+  if (when) game.appendChild(lhEl('span', `lh-card-when${cnoWhenDayClass(info.when)}`, when));
   main.appendChild(game);
 
   const boost = lhBoostNow();
@@ -331,7 +335,7 @@ function processMobileHedgeCards() {
   const rows = hasTable ? Array.from(table.querySelectorAll('tbody > tr:not(.footable-row-detail)'))
     .filter(r => r.children.length >= 3 && getComputedStyle(r).display !== 'none') : [];
   const b = lhBoostNow();
-  const sig = `${err}#${heads.join(',')}#${b ? b.type + b.value : ''}#${rows.length}#` + rows.map(r => r.textContent).join('~');
+  const sig = `${typeof apRankingsMap !== 'undefined' ? apRankingsMap.size : 0}#${userSettings.enableApRankings ? 1 : 0}#${err}#${heads.join(',')}#${b ? b.type + b.value : ''}#${rows.length}#` + rows.map(r => r.textContent).join('~');
   if (sig === lhHedgeSig) return;
   lhHedgeSig = sig;
 
@@ -451,9 +455,23 @@ function lhHedgeWagerSave(v) {
 const lhMoney = (n) => (isFinite(n) ? (Math.round(n * 100) / 100).toFixed(2) : '');
 const lhMoneyShow = (n) => (isFinite(n) ? cnoFmtMoney(Math.round(n * 100) / 100) : '—');
 const lhNum = (v) => parseFloat(String(v || '').replace(/[^0-9.\-]/g, ''));
+// A $ amount for a wager box: thousands commas (3,992.53), shown except while you're typing in it
+const lhMoneyBox = (n) => (isFinite(n) ? (Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
+try {
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (t && t.classList && t.classList.contains('lh-in-wager')) t.value = String(t.value).replace(/,/g, '');
+  });
+  document.addEventListener('focusout', (e) => {
+    const t = e.target;
+    if (!t || !t.classList || !t.classList.contains('lh-in-wager')) return;
+    const n = lhNum(t.value);
+    if (isFinite(n) && String(t.value).trim()) t.value = lhMoneyBox(n);
+  });
+} catch (e) { /* ignore */ }
 
-function lhOpenHedgeSheet(card) {
-  const row = lhHedgeRows.get(card);
+function lhOpenHedgeSheet(card, rowArg) {
+  const row = rowArg || lhHedgeRows.get(card); // rowArg: the desktop calc popup opens it from a table row
   if (!row || !row.isConnected) return;
   const info = lhHedgeInfo(row, cnoSlipHeads(row.closest('table')));
   if (lhPromoPage()) { lhOpenPromoSheet(row, info); return; }
@@ -473,9 +491,9 @@ function lhOpenHedgeSheet(card) {
   title.appendChild(lhEl('div', 'lh-sheet-name', info.market || info.a.name));
   title.appendChild(lhEl('div', 'lh-sheet-sub', [LH_PAGE_LABELS[lhHedgePage()] || '', lhShortLeague(info.league)].filter(Boolean).join(' · ')));
   const game = lhEl('div', 'lh-sheet-sub lh-bet-game');
-  const evName = String(info.event || '').replace(/\(#\d+\)/g, '').replace(/\s+/g, ' ').trim();
+  const evName = cnoApEventPair(info.event, info.league).full;
   if (info.eventLink) {
-    const a = lhEl('a', 'lh-bet-event', `${evName} ↗`);
+    const a = lhEl('a', 'lh-bet-event', `${evName}\u00a0↗`);
     a.href = info.eventLink.href;
     a.target = '_blank';
     a.rel = 'noopener';
@@ -483,7 +501,7 @@ function lhOpenHedgeSheet(card) {
     game.appendChild(a);
   } else game.appendChild(lhEl('span', 'lh-bet-event', evName));
   const whenTxt = [info.when.day, info.when.time].filter(Boolean).join(' ');
-  if (whenTxt) game.appendChild(lhEl('span', `lh-card-when lh-bet-when${info.when.day && info.when.day !== 'Today' ? ' lh-not-today' : ''}`, whenTxt));
+  if (whenTxt) game.appendChild(lhEl('span', `lh-card-when lh-bet-when${cnoWhenDayClass(info.when)}`, whenTxt));
   title.appendChild(game);
   top.appendChild(title);
   sheet.appendChild(top);
@@ -549,6 +567,7 @@ function lhOpenHedgeSheet(card) {
       fields.classList.add('lh-has-pct');
     }
     const wager = lhInput('', { mode: 'decimal', placeholder: '0.00' });
+    wager.classList.add('lh-in-wager'); // shaded: the box you're most likely to change
     fields.appendChild(lhField('Wager ($)', wager));
     box.appendChild(fields);
     const payout = lhEl('div', 'lh-hside-pay');
@@ -593,7 +612,7 @@ function lhOpenHedgeSheet(card) {
   const draw = () => {
     const d = [dec(0), dec(1)];
     sides.forEach((x, i) => {
-      if (document.activeElement !== x.wager) x.wager.value = st.w[i] > 0 ? lhMoney(st.w[i]) : '';
+      if (document.activeElement !== x.wager) x.wager.value = st.w[i] > 0 ? lhMoneyBox(st.w[i]) : '';
       x.payout.textContent = d[i] && st.w[i] > 0 ? `Pays ${lhMoneyShow(st.w[i] * d[i])}` : '';
       const over = x.liqMax > 0 && st.w[i] > x.liqMax + 0.005;
       x.liqNote.hidden = !over;
@@ -641,10 +660,11 @@ function lhOpenHedgeSheet(card) {
     box.appendChild(body);
     sheet.appendChild(box);
     const load = (fresh) => {
+      body.replaceChildren(document.createTextNode('Loading odds…'));
       cnoMarketOdds(info.eventLink.href, info.a.book, fresh).then(d => {
         if (!box.isConnected) return;
-        box.replaceChildren(lhMktLabel(info.eventLink), cnoMarketOddsView(d, { limit: 5, hedgeBook: info.b.book, onRefresh: () => load(true) }));
-      }).catch(err => { if (box.isConnected) body.textContent = err.message || "Couldn't read the game page."; });
+        box.replaceChildren(lhMktLabel(info.eventLink), cnoMarketOddsView(d, { limit: 5, fv: true, hedgeBook: info.b.book, onRefresh: () => load(true) }));
+      }).catch(err => { if (box.isConnected) body.replaceChildren(cnoMarketOddsError(err, () => load(true))); });
     };
     load(false);
   }
@@ -709,7 +729,7 @@ function lhCnoSet(suffix, value) {
 }
 // Opens CNO's calc for this row (out of sight); false if the row has no Calc button
 function lhCnoOpenCalc(row) {
-  const btn = row.querySelector('input[type="button"][value="Calc"]');
+  const btn = row.querySelector('input[type="button"][value^="Calc"]');
   if (!btn) return false;
   btn.click();
   const a = document.activeElement;
@@ -742,16 +762,16 @@ function lhPromoSheetFrame(info) {
   const label = LH_PAGE_LABELS[lhHedgePage()] + (boost && boost.value ? ` (${lhBoostText(boost.type, boost.value)})` : '');
   title.appendChild(lhEl('div', 'lh-sheet-sub', [info.hedge ? '' : info.market, label, lhShortLeague(info.league)].filter(Boolean).join(' · ')));
   const game = lhEl('div', 'lh-sheet-sub lh-bet-game');
-  const evName = String(info.event || '').replace(/\(#\d+\)/g, '').replace(/\s+/g, ' ').trim();
+  const evName = cnoApEventPair(info.event, info.league).full;
   if (info.eventLink) {
-    const a = lhEl('a', 'lh-bet-event', `${evName} ↗`);
+    const a = lhEl('a', 'lh-bet-event', `${evName}\u00a0↗`);
     a.href = info.eventLink.href;
     a.target = '_blank';
     a.rel = 'noopener';
     game.appendChild(a);
   } else game.appendChild(lhEl('span', 'lh-bet-event', evName));
   const whenTxt = [info.when.day, info.when.time].filter(Boolean).join(' ');
-  if (whenTxt) game.appendChild(lhEl('span', `lh-card-when lh-bet-when${info.when.day && info.when.day !== 'Today' ? ' lh-not-today' : ''}`, whenTxt));
+  if (whenTxt) game.appendChild(lhEl('span', `lh-card-when lh-bet-when${cnoWhenDayClass(info.when)}`, whenTxt));
   title.appendChild(game);
   top.appendChild(title);
   sheet.appendChild(top);
@@ -819,10 +839,11 @@ function lhOddsAtEveryBook(sheet, info, hedgeBook) {
   box.appendChild(body);
   sheet.appendChild(box);
   const load = (fresh) => {
+    body.replaceChildren(document.createTextNode('Loading odds…'));
     cnoMarketOdds(info.eventLink.href, info.a.book, fresh).then(d => {
       if (!box.isConnected) return;
-      box.replaceChildren(lhMktLabel(info.eventLink), cnoMarketOddsView(d, { limit: 5, hedgeBook, onRefresh: () => load(true) }));
-    }).catch(err => { if (box.isConnected) body.textContent = err.message || "Couldn't read the game page."; });
+      box.replaceChildren(lhMktLabel(info.eventLink), cnoMarketOddsView(d, { limit: 5, fv: true, hedgeBook, onRefresh: () => load(true) }));
+    }).catch(err => { if (box.isConnected) body.replaceChildren(cnoMarketOddsError(err, () => load(true))); });
   };
   load(false);
 }
@@ -898,6 +919,7 @@ function lhOpenPromoHedgeSheet(row, info) {
     x.f.fields.forEach(f => fields.appendChild(f));
     if (x.f.pct) fields.classList.add('lh-has-pct');
     x.wager = lhInput('', { mode: 'decimal', placeholder: '0.00' });
+    x.wager.classList.add('lh-in-wager');
     fields.appendChild(lhField(i === 0 ? (page === 'free-bet-converter' ? 'Free bet ($)' : 'Wager ($)') : 'Hedge ($)', x.wager));
     box.appendChild(fields);
     x.note = lhEl('div', 'lh-hside-pay');
@@ -921,8 +943,8 @@ function lhOpenPromoHedgeSheet(row, info) {
 
   let aW = lhPromoStartWager();
   const draw = () => {
-    if (document.activeElement !== sides[0].wager) sides[0].wager.value = lhMoney(aW);
-    if (document.activeElement !== sides[1].wager) sides[1].wager.value = res.hW > 0 ? lhMoney(res.hW) : '';
+    if (document.activeElement !== sides[0].wager) sides[0].wager.value = lhMoneyBox(aW);
+    if (document.activeElement !== sides[1].wager) sides[1].wager.value = res.hW > 0 ? lhMoneyBox(res.hW) : '';
     const reward = (t) => (/\d/.test(t || '') && lhNum(t) !== 0 ? `+ reward ${t}` : '');
     sides[0].note.textContent = [res.boosted && /[+-]\d/.test(res.boosted) ? `Boosted to ${res.boosted}` : '', isFinite(res.aPay) ? `Pays ${lhMoneyShow(res.aPay)}` : '', reward(res.aReward)].filter(Boolean).join(' · ');
     sides[1].note.textContent = [isFinite(res.bPay) ? `Pays ${lhMoneyShow(res.bPay)}` : '', reward(res.bReward)].filter(Boolean).join(' · ');
@@ -1018,9 +1040,10 @@ function lhOpenPromoEvSheet(row, info) {
   if (lhCnoIn('EVTab_Wager') && page === 'bet-and-get') {
     if (!(lhNum(lhCnoIn('EVTab_Wager').value) > 0)) lhCnoSet('EVTab_Wager', '100');
   } else if (lhCnoIn('EVTab_Wager')) {
-    const w = lhInput(lhMoney(lhPromoStartWager()), { mode: 'decimal', placeholder: '100' });
+    const w = lhInput(lhMoneyBox(lhPromoStartWager()), { mode: 'decimal', placeholder: '100' });
+    w.classList.add('lh-in-wager');
     fields.appendChild(lhField('Wager ($)', w));
-    lhCnoSet('EVTab_Wager', w.value);
+    lhCnoSet('EVTab_Wager', lhMoney(lhNum(w.value))); // CNO's box: no commas
     w.addEventListener('input', () => {
       const v = lhNum(w.value);
       if (!(v > 0)) return;
@@ -1046,6 +1069,45 @@ function lhOpenPromoEvSheet(row, info) {
   const tEv = tile(page === 'free-bet-converter' ? 'Conversion' : 'EV%'), tFair = tile('Fair'), tKelly = tile('Kelly');
   const rewardOf = () => lhCnoText('PopupCalc_EVTab_Reward');
   sheet.appendChild(tiles);
+
+  // Your sharps (where a sharp set covers the bet): the promo's EV with their fair chance. The
+  // promo's value comes from CNO's own numbers (its EV at its fair chance), so it matches CNO's.
+  const promoCalc = () => {
+    const d = cnoSlipDec(String(f.odds.value).trim());
+    const evC = parseFloat(lhCnoText('PopupCalc_EVTab_EVPercentage')) / 100;
+    const fo = lhCnoText('PopupCalc_EVTab_FairOdds');
+    const pC = /[+-]?\d{3}/.test(fo) ? cnoAmericanToProb(extractAmericanOdds(fo)) : parseFloat(lhCnoText('PopupCalc_EVTab_FairPercentage')) / 100;
+    const base = (p) => p * d - 1;
+    let evFromP = () => NaN;
+    if (page === 'free-bet-converter') evFromP = (p) => p * (d - 1);
+    else if (d > 1 && pC > 0 && pC < 1 && isFinite(evC)) {
+      if (page === 'bet-and-get') { const A = evC - base(pC); evFromP = (p) => base(p) + A; }              // reward either way
+      else if (page === 'risk-free-bet') { const r = (evC - base(pC)) / (1 - pC); evFromP = (p) => base(p) + (1 - p) * r; } // refund on a loss
+      else { const B = (evC - base(pC)) / pC; evFromP = (p) => base(p) + p * B; }                           // Win & Get, Odds Boost: on a win
+    }
+    return { evFromP, promo: page === 'free-bet-converter' ? 'free' : 'boost', bd: d, conv: 0 };
+  };
+  const cmp = lhEl('div', 'lh-evcmp');
+  const cmpRow = (name, sub, cls) => {
+    const tr = lhEl('div', `lh-evcmp-row${cls ? ` ${cls}` : ''}`);
+    const who = lhEl('div', 'lh-evcmp-who');
+    who.appendChild(lhEl('div', 'lh-evcmp-name', name));
+    const subEl = lhEl('div', 'lh-evcmp-sub', sub || '');
+    who.appendChild(subEl);
+    const fair = lhEl('div', 'lh-evcmp-num', '—');
+    const ev = lhEl('div', 'lh-evcmp-num lh-evcmp-ev', '—');
+    const qk = lhEl('div', 'lh-evcmp-num lh-evcmp-qk', '—');
+    tr.append(who, fair, ev, qk);
+    cmp.appendChild(tr);
+    return { tr, who, name: who.firstChild, sub: subEl, fair, ev, qk };
+  };
+  let sharps = null;
+  const calcBtn = row.querySelector('input[type="button"][value^="Calc"]');
+  if (calcBtn) {
+    sheet.appendChild(cmp); // in place first: the sharps' detail goes right after it
+    sharps = lhSharpsRow(cmp, cmpRow, { calc: calcBtn }, promoCalc, () => refresh());
+    if (!sharps) cmp.remove();
+  }
   const refresh = () => {
     const ev = lhCnoText('PopupCalc_EVTab_EVPercentage');
     const n = parseFloat(ev);
@@ -1054,7 +1116,12 @@ function lhOpenPromoEvSheet(row, info) {
     tEv.t.classList.toggle('lh-neg', page !== 'free-bet-converter' && n < 0);
     const fairOdds = lhCnoText('PopupCalc_EVTab_FairOdds');
     const fairPct = lhCnoText('PopupCalc_EVTab_FairPercentage');
-    tFair.v.textContent = fairOdds || (fairPct ? `${fairPct}` : '—');
+    // Some pages (Bet & Get) give only the fair %: show it as American odds, the % beside it
+    const fp = parseFloat(fairPct) / 100;
+    const fairAm = /[+-]?\d{3}/.test(fairOdds) ? fairOdds
+      : (fp > 0 && fp < 1 ? (() => { const v = Math.round(cnoProbToAmericanNum(fp)); return v > 0 ? `+${v}` : String(v); })() : '');
+    tFair.v.textContent = fairAm ? (fairPct && !/[+-]?\d{3}/.test(fairOdds) ? `${fairAm} · ${lhPct1(fairPct)}` : fairAm) : (fairPct || '—');
+    if (sharps) sharps.draw(promoCalc());
     tKelly.v.textContent = lhCnoText('PopupCalc_EVTab_KellyWager') || '—';
     const boosted = page === 'odds-boost' ? lhCnoText('SpanPopupCalc_EVTab_BoostedOdds') : '';
     const rw = rewardOf();
@@ -1072,7 +1139,6 @@ function lhOpenPromoEvSheet(row, info) {
   const more = lhEl('div', 'lh-bet-more');
   more.appendChild(cnoDiscordCopyHold(lhSheetAct(cnoDiscordCopyLabel(), cnoIconSvg('discord', 16), (btn) => {
     refresh();
-    if (typeof processCalcShare === 'function') { try { processCalcShare(); } catch (e) { /* ignore */ } }
     const share = popup && popup.querySelector('.cno-calc-share-btn');
     const label = btn.querySelector('.lh-sheet-btn-text');
     label.textContent = share ? 'Copied ✓' : 'Copy failed';
@@ -1175,3 +1241,233 @@ function lhBoostPicker(anchor) {
   m.style.left = `${Math.max(8, Math.min(r.left, vw - m.offsetWidth - 8))}px`;
   m.style.top = `${r.bottom + 6}px`;
 }
+
+// ====================================================
+// DESKTOP CALC POPUP (setting "Use the new Calc popup (desktop)", on by default)
+// On desktop, Calc on Positive EV and the two-bet / promo pages opens the phone's calc sheet in a
+// laptop layout instead of CNO's calc: the bet and its numbers on the left, the odds at every book
+// on the right. Same builders as the phone (lhOpenActions / lhOpenHedgeSheet), so the math is the
+// same; promo pages still fill CNO's own calc (kept out of sight). "CNO's original calc" opens
+// CNO's. The Devigger / Sharp FV hover buttons next to Calc are hidden while this is on.
+// ====================================================
+function lhDeskCalcPage() {
+  if (/\/site\/tools\/positive-ev\.aspx$/i.test(location.pathname)) return 'ev';
+  return lhHedgePage() ? 'hedge' : '';
+}
+function lhDeskCalcOn() {
+  return !lhMobileOn() && !!lhDeskCalcPage() && !(typeof userSettings !== 'undefined' && userSettings.deskCalc === false);
+}
+let lhDeskCalcPass = false; // our own Calc clicks (promo pages fill CNO's calc; "CNO's original calc")
+function lhDeskCalcClosed() {
+  document.documentElement.classList.remove('lh-desk-calc-open');
+  // Promo pages: CNO's calc was opened out of sight to do the math; close it too
+  const close = document.querySelector('[id$="PanelPopupCalc"] [id$="btnClose"]');
+  const popup = document.querySelector('[id$="PanelPopupCalc"]');
+  if (close && popup && popup.offsetParent !== null && !lhDeskCalcPass) { lhDeskCalcPass = true; try { close.click(); } finally { lhDeskCalcPass = false; } }
+}
+function lhDeskCalcOpen(row) {
+  const kind = lhDeskCalcPage();
+  document.documentElement.classList.add('lh-desk-calc-open');
+  lhDeskCalcPass = true;
+  try {
+    const preset = lhDeskCalcPreset(row);
+    if (kind === 'ev') lhOpenActions(null, row);
+    else if (preset) lhOpenActions(null, row, preset); // Free Bet / Odds Boost (+EV): the EV calc with the promo filled in
+    else lhOpenHedgeSheet(null, row);
+  } catch (e) {
+    if (typeof cnoDiag !== 'undefined') cnoDiag.note('desk-calc', e);
+  } finally { lhDeskCalcPass = false; }
+  // The builders add the sheet straight away (promo pages may take a moment)
+  let tries = 0;
+  const go = () => {
+    const wrap = document.getElementById('lh-actions');
+    if (wrap && !wrap.classList.contains('lh-desk-calc')) { lhDeskCalcLayout(wrap, row); return; }
+    if (++tries < 40) setTimeout(go, 50);
+    else document.documentElement.classList.remove('lh-desk-calc-open');
+  };
+  go();
+}
+// Free Bet and Odds Boost (profit boost) rows without a hedge: the Positive EV calc, with the
+// promo set to Free bet or Profit boost and its amount filled in (null: use the page's own sheet)
+function lhDeskCalcPreset(row) {
+  const page = lhHedgePage();
+  if (page !== 'free-bet-converter' && page !== 'odds-boost') return null;
+  const table = row.closest('table');
+  if (!table || lhHedgeCols(cnoSlipHeads(table)).hedge) return null;
+  if (page === 'free-bet-converter') return { promo: 'free' };
+  const b = lhBoostNow();
+  if (b && b.type && b.type !== 'profit') return null; // full wager boost / odds surge: the page's sheet
+  return { promo: 'boost', value: b && parseFloat(b.value) > 0 ? String(parseFloat(b.value)) : '' };
+}
+// Both bets' QR codes side by side (desktop hedge popup)
+function lhQrBoth(items) {
+  if (typeof closeQrPopup === 'function') closeQrPopup();
+  const overlay = lhEl('div');
+  overlay.id = 'cno-qr-overlay';
+  overlay.className = 'lh-qr-both';
+  const box = lhEl('div', 'lh-qr-both-box');
+  items.forEach(it => {
+    const col = lhEl('div', 'lh-qr-both-col');
+    col.appendChild(lhEl('div', 'lh-qr-both-book', it.book));
+    col.appendChild(lhEl('div', 'lh-qr-both-bet', [it.name, it.odds].filter(Boolean).join('  ')));
+    const q = lhEl('div');
+    q.innerHTML = typeof buildQrSvg === 'function' ? (buildQrSvg(it.url) || '') : '';
+    col.appendChild(q);
+    box.appendChild(col);
+  });
+  box.appendChild(lhEl('div', 'lh-qr-both-hint', 'Scan each with your phone. Click or press any key to close.'));
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  setTimeout(() => {
+    if (!overlay.isConnected || typeof onQrPopupDismiss !== 'function') return;
+    document.addEventListener('mousedown', onQrPopupDismiss, true);
+    document.addEventListener('keydown', onQrPopupDismiss, true);
+  }, 0);
+}
+// Two-bet popups (Arbitrage, Low Hold, Hedge strategy): both bets side by side, big numbers under
+// them, then the odds at every book, all in one scrolling column
+function lhDeskHedgeLayout(sheet, top, row) {
+  const body = lhEl('div', 'lh-desk-hedge');
+  const pair = lhEl('div', 'lh-desk-pair');
+  const tools = lhEl('div', 'lh-desk-toptools');
+  if (top) top.appendChild(tools);
+  // Under the numbers: the odds at every book (only as wide as it needs), and beside it Copy for
+  // Discord, Filter to this and the other links
+  const lower = lhEl('div', 'lh-desk-lower');
+  const aside = lhEl('div', 'lh-desk-aside');
+  let seenMkt = false;
+  Array.from(sheet.children).forEach(ch => {
+    if (ch === top) return;
+    if (ch.classList.contains('lh-hedge-bothrow')) { Array.from(ch.children).forEach(b => tools.appendChild(b)); ch.remove(); return; }
+    if (ch.classList.contains('lh-hside')) { if (!pair.parentNode) body.appendChild(pair); pair.appendChild(ch); return; }
+    if (ch.classList.contains('lh-bet-mkt')) { seenMkt = true; if (!lower.parentNode) body.appendChild(lower); lower.insertBefore(ch, lower.firstChild); return; }
+    if (seenMkt) { aside.appendChild(ch); return; }
+    body.appendChild(ch);
+  });
+  if (lower.parentNode) lower.appendChild(aside); else { body.appendChild(lower); lower.appendChild(aside); }
+  body.lhAside = aside;
+  // QR for both bets
+  const sides = Array.from(pair.querySelectorAll('.lh-hside'));
+  const items = sides.map(sd => {
+    const a = sd.querySelector('.lh-bet-open');
+    const m = a ? String(a.title || '').match(/ at (.+)$/) : null;
+    const nameEl = sd.querySelector('.lh-hside-name');
+    const oddsIn = sd.querySelector('.lh-hside-fields .lh-in');
+    return a ? { url: a.href, book: m ? m[1] : '', name: nameEl ? nameEl.textContent.trim() : '', oddsIn } : null;
+  });
+  if (items.length === 2 && items.every(Boolean)) {
+    const qb = lhEl('button', 'lh-desk-qrboth', 'QR both');
+    qb.type = 'button';
+    qb.title = "Both bets' QR codes";
+    qb.addEventListener('click', (e) => { e.stopPropagation(); lhQrBoth(items.map(it => Object.assign({}, it, { odds: it.oddsIn ? it.oddsIn.value.trim() : '' }))); });
+    tools.insertBefore(qb, tools.firstChild);
+  }
+  // Every book in the table (the popup scrolls)
+  const showAll = () => body.querySelectorAll('.cno-mkt-more').forEach(b => b.click());
+  showAll();
+  new MutationObserver(showAll).observe(body, { childList: true, subtree: true });
+  sheet.appendChild(body);
+  new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(n => {
+    if (n.nodeType === 1 && n.parentNode === sheet && n !== body && n !== top) body.appendChild(n);
+  }))).observe(sheet, { childList: true });
+  return body;
+}
+// The phone sheet -> two columns: everything on the left, the odds at every book on the right
+function lhDeskCalcLayout(wrap, row) {
+  wrap.classList.add('lh-desk-calc');
+  const sheet = wrap.querySelector('.lh-sheet');
+  if (!sheet) return;
+  const top = sheet.querySelector(':scope > .lh-sheet-top');
+  const x = lhEl('button', 'lh-desk-close', '✕');
+  x.type = 'button';
+  x.title = 'Close (Esc)';
+  x.addEventListener('click', (e) => { e.stopPropagation(); lhCloseActions(); });
+  if (top) top.appendChild(x);
+  // Two bets: their own layout
+  if (sheet.querySelectorAll(':scope > .lh-hside').length === 2) {
+    wrap.classList.add('lh-desk-twobet');
+    const body = lhDeskHedgeLayout(sheet, top, row);
+    sheet.querySelectorAll('.lh-bet-open').forEach(a => {
+      const m = String(a.title || '').match(/ at (.+)$/);
+      const sp = a.querySelector('span');
+      if (m && sp) sp.textContent = m[1];
+    });
+    const orig2 = lhEl('button', 'lh-desk-orig', "CNO's original calc");
+    orig2.type = 'button';
+    orig2.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const btn = row && row.isConnected ? row.querySelector('input[type="button"][value^="Calc"]') : null;
+      lhCloseActions();
+      document.documentElement.classList.remove('lh-desk-calc-open');
+      if (!btn) return;
+      lhDeskCalcPass = true;
+      try { btn.click(); } finally { lhDeskCalcPass = false; }
+    });
+    (body.lhAside || body).appendChild(orig2);
+    return;
+  }
+  const cols = lhEl('div', 'lh-desk-cols');
+  const left = lhEl('div', 'lh-desk-left');
+  const right = lhEl('div', 'lh-desk-right');
+  Array.from(sheet.children).forEach(ch => {
+    if (ch === top) return;
+    (ch.classList.contains('lh-bet-mkt') ? right : left).appendChild(ch);
+  });
+  if (!right.childElementCount) right.appendChild(lhEl('div', 'lh-desk-empty', 'No odds from other books for this bet.'));
+  // CNO's own calculator, still one click away
+  const orig = lhEl('button', 'lh-desk-orig', "CNO's original calc");
+  orig.type = 'button';
+  orig.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const btn = row && row.isConnected ? row.querySelector('input[type="button"][value^="Calc"]') : null;
+    lhCloseActions();
+    document.documentElement.classList.remove('lh-desk-calc-open');
+    if (!btn) return;
+    lhDeskCalcPass = true;
+    try { btn.click(); } finally { lhDeskCalcPass = false; }
+  });
+  left.appendChild(orig);
+  cols.append(left, right);
+  sheet.appendChild(cols);
+  // Every book, no "Show all books" (the column scrolls)
+  const showAll = () => right.querySelectorAll('.cno-mkt-more').forEach(b => b.click());
+  showAll();
+  new MutationObserver(showAll).observe(right, { childList: true, subtree: true });
+  // The book buttons at the top: the book's full name, not its code
+  sheet.querySelectorAll('.lh-bet-open').forEach(a => {
+    const m = String(a.title || '').match(/ at (.+)$/);
+    const sp = a.querySelector('span');
+    if (m && sp) sp.textContent = m[1];
+  });
+  // Anything the builders add later (notes, sharps detail) still lands in the left column
+  new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(n => {
+    if (n.nodeType === 1 && n.parentNode === sheet && n !== cols && n !== top) (n.classList.contains('lh-bet-mkt') ? right : left).appendChild(n);
+  }))).observe(sheet, { childList: true });
+}
+try {
+  // Calc on a results row: ours instead of CNO's (capture, before CNO's own onclick)
+  document.addEventListener('click', (e) => {
+    if (lhDeskCalcPass || e.button !== 0 || !lhDeskCalcOn()) return;
+    const btn = e.target && e.target.closest ? e.target.closest('input[type="button"][value^="Calc"]') : null;
+    const row = btn && btn.closest('#ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 tr');
+    if (!row) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    lhDeskCalcOpen(row);
+  }, true);
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('desk-calc', e); }
+// Runs with the other steps: hides the Devigger / Sharp FV hover buttons while this is on
+function processDeskCalcFlag() {
+  const on = lhDeskCalcOn();
+  document.documentElement.classList.toggle('lh-desk-calc-on', on);
+  // The button reads "Calc+" while it opens the new popup ("Calc" again when that's turned off)
+  const table = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
+  if (!table) return;
+  const want = on ? 'Calc+' : 'Calc';
+  table.querySelectorAll('input[type="button"][value^="Calc"]').forEach(b => {
+    if (/^Calc\+?$/.test(b.value) && b.value !== want) { b.value = want; b.title = on ? "CNO's Little Helper calculator (CNO's original is linked inside)" : ''; }
+  });
+}
+
+// Problem report: this file ran to the end
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('mobile-hedge end'); } catch (e) { /* ignore */ }

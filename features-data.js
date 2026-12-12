@@ -1,3 +1,5 @@
+// Problem report: this file started (diag.js lists the order the browser ran the files in)
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('features-data'); } catch (e) { /* ignore */ }
 function getInjuredPlayerNames(selectedCategory, mode = 'last') {
   const names = [];
   if (typeof injuryDataMap !== 'undefined' && injuryDataMap) {
@@ -147,6 +149,41 @@ function buildApRankedEventHtml(eventText, sportKey) {
   return changed ? out.join(' @ ') : null;
 }
 
+// ---------- AP ranks for the extension's own event text (phone cards and sheets, bet slip) ----------
+// "Utah State @ BYU" -> "Utah State @ BYU (#24)" for NCAAF / NCAAB games, like the desktop table
+// (which adds them to CNO's own Event cells). Off with the AP rankings option.
+function cnoApStrip(t) { return String(t || '').replace(/\s*\(#\d+\)/g, '').replace(/\s+/g, ' ').trim(); }
+function cnoApSportKey(league) {
+  const s = String(league || '').toUpperCase();
+  if (/NCAAF|COLLEGE FOOTBALL/.test(s)) return 'NCAAF';
+  if (/NCAAB|COLLEGE BASKETBALL|NCAA BASKETBALL/.test(s)) return 'NCAAB';
+  return '';
+}
+// The rank of each side of "Away @ Home" (null when off, not college, or nobody ranked)
+function cnoApRanks(event, league) {
+  if (typeof userSettings === 'undefined' || !userSettings.enableApRankings || !apRankingsMap.size) return null;
+  const key = cnoApSportKey(league);
+  if (!key) return null;
+  const parts = cnoApStrip(event).split(/\s+@\s+/);
+  if (parts.length < 2) return null;
+  const ranks = parts.map(p => getApRank(key, p.trim()));
+  return ranks.some(Boolean) ? ranks : null;
+}
+function cnoApApply(text, ranks) {
+  const t = cnoApStrip(text);
+  if (!ranks) return t;
+  const parts = t.split(/\s+@\s+/);
+  if (parts.length !== ranks.length) return t;
+  return parts.map((p, i) => (ranks[i] ? `${p} (#${ranks[i]})` : p)).join(' @ ');
+}
+// { full, short } with ranks (short = "USU @ BYU (#24)")
+function cnoApEventPair(event, league) {
+  const full = cnoApStrip(event);
+  const short = (typeof cnoAbbreviateEvent === 'function' ? cnoAbbreviateEvent(full, league) : '') || full;
+  const ranks = cnoApRanks(full, league);
+  return { full: cnoApApply(full, ranks), short: cnoApApply(short, ranks) };
+}
+
 function processAPRankings() {
   if (!userSettings.enableApRankings) {
     document.querySelectorAll('.cno-ap-rank').forEach(el => el.remove());
@@ -254,24 +291,6 @@ const STATUS_MAP = {
 let injuryDataMap = new Map();
 let latestInjuryTimestamp = '';
 let injuryTimerId = null;
-
-function getCurrentEasternComponents() {
-  const now = new Date();
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
-    hour12: false,
-    hour: 'numeric',
-    minute: 'numeric'
-  });
-
-  const parts = formatter.formatToParts(now);
-  let hour = 0, minute = 0;
-  for (const part of parts) {
-    if (part.type === 'hour') hour = parseInt(part.value, 10);
-    if (part.type === 'minute') minute = parseInt(part.value, 10);
-  }
-  return { hour, minute, totalMinutes: hour * 60 + minute };
-}
 
 function getNextInjuryFetchDelayMs() {
   const now = new Date();
@@ -677,7 +696,7 @@ function processInjuryBadges() {
     if (!table) return -1;
     if (headerBetIdxCache.has(table)) return headerBetIdxCache.get(table);
     let idx = -1;
-    const ths = Array.from(table.querySelectorAll('thead th'));
+    const ths = Array.from(cnoHeadThs(table));
     ths.forEach((th, i) => {
       if (idx === -1 && th.textContent.trim().toLowerCase() === 'bet') idx = i;
     });
@@ -732,7 +751,7 @@ function processPlayerTableRefreshTimestamp() {
     return;
   }
 
-  const headerCells = Array.from(table.querySelectorAll('thead th'));
+  const headerCells = Array.from(cnoHeadThs(table));
   let marketColIdx = -1;
 
   headerCells.forEach((th, idx) => {
@@ -1448,7 +1467,7 @@ function processGameInjuryBadges() {
   else if (raw === 'MLB') league = 'MLB';
   if (!league) return;
 
-  const ths = Array.from(table.querySelectorAll('thead th'));
+  const ths = Array.from(cnoHeadThs(table));
   let nameIdx = ths.findIndex(th => th.textContent.trim().toLowerCase() === 'bet name');
   if (nameIdx === -1) nameIdx = 0;
 
@@ -1464,3 +1483,6 @@ function processGameInjuryBadges() {
     if (info) cell.insertAdjacentHTML('afterbegin', createInjuryBadge(info));
   });
 }
+
+// Problem report: this file ran to the end
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('features-data end'); } catch (e) { /* ignore */ }

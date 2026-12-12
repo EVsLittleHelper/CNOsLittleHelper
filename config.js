@@ -1,3 +1,5 @@
+// Problem report: this file started (diag.js lists the order the browser ran the files in)
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('config'); } catch (e) { /* ignore */ }
 // ====================================================
 // IMMEDIATE FOUC PREVENTION (TOP-LEVEL INJECTION)
 // ====================================================
@@ -9,15 +11,58 @@
     /* Instantly hide filter panes across accordion and markets page until cno-ready is attached */
     #ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > div:first-of-type .accordionContent:not(.cno-ready),
     #ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > div:nth-child(3) .accordionContent:not(.cno-ready),
+    #ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > .accordionContent:nth-child(3):not(.cno-ready),
     #cno-markets-filter-wrapper:not(.cno-ready),
     #cno-games-filter-wrapper:not(.cno-ready) {
       visibility: hidden !important;
       opacity: 0 !important;
+      pointer-events: none !important;
+    }
+    /* Desktop: keep the whole page area blank (not just the filter) until the filter panel has
+       been set up, so CNO's own filter never flashes first. Pages without a filter panel aren't
+       affected (nothing to wait for). The phone layout has its own loading screen. */
+    layout-body-main-right:has(#ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > div:first-of-type .accordionContent:not(.cno-ready)),
+    layout-body-main-right:has(#ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > div:nth-child(3) .accordionContent:not(.cno-ready)),
+    layout-body-main-right:has(#ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > .accordionContent:nth-child(3):not(.cno-ready)),
+    layout-body-main-right:has(#cno-markets-filter-wrapper:not(.cno-ready)),
+    layout-body-main-right:has(#cno-games-filter-wrapper:not(.cno-ready)) {
+      visibility: hidden !important;
+    }
+    /* The CrazyNinjaMike notice, until the extension has checked whether it was dismissed */
+    #ContentPlaceHolderMain_ContentPlaceHolderRight_LabelRedMessage:not([data-cno-notice-checked]) {
+      display: none !important;
     }
   `;
   (document.head || document.documentElement).appendChild(style);
-
+  // Never leave CNO's filter hidden: if the extension's setup hasn't finished in 8 seconds (a
+  // browser where it stalls), take this away so CNO's own page is usable
+  if (!/(^|\.)crazyninja(odds|mike)\.com$/i.test(location.hostname)) return;
+  setTimeout(() => {
+    if (typeof userSettingsLoaded !== 'undefined' && userSettingsLoaded && document.querySelector('.accordionContent.cno-ready, #cno-markets-filter-wrapper.cno-ready, #cno-games-filter-wrapper.cno-ready')) return;
+    if (typeof userSettingsLoaded !== 'undefined' && userSettingsLoaded) return; // set up fine; this page just has no filter panel
+    style.remove();
+    document.documentElement.setAttribute('data-cno-fouc-off', ''); // the same rules in content.css
+    if (typeof cnoDiag !== 'undefined') cnoDiag.note('start-up', "settings didn't load within 8 seconds (CNO's filter shown as-is)");
+  }, 8000);
 })();
+
+// Set a property only when the value changes. Writing the same value again still counts as a page
+// change (the browser re-checks styles, observers fire), and much of the extension runs every
+// half second.
+function cnoSetIf(el, prop, value) { if (el && el[prop] !== value) el[prop] = value; }
+// The phone layout's app screen covers CNO's table (Positive EV, the hedge and promo pages): the
+// table's desktop hover buttons (filter icons, QR, Devigger) would never be seen, so skip them
+function cnoTableCovered() {
+  const h = document.documentElement;
+  return !!h && h.classList.contains('lh-mobile') && h.classList.contains('lh-app-on');
+}
+// A table's header cells. Looks inside the <thead> only: 'thead th' from the table searches
+// every cell of every row, which adds up on big tables run every half second.
+function cnoHeadThs(table) {
+  if (!table) return [];
+  const h = table.tHead;
+  return h ? h.querySelectorAll('th') : table.querySelectorAll('thead th');
+}
 
 // Game pages: keep the odds table hidden until the restyle has been applied. This is its own
 // <style> element (removed if the restyle is turned off), not a class on <html>, because the
@@ -63,13 +108,19 @@ const CNO_USER_SETTING_DEFAULTS = {
   mainTableDensity: 'standard',
   customSharpDevig: true,
   excludePlayerUndersDefault: false,
-  hideEvSlipWhenEmpty: false,          // Positive EV: hide the EV Bet Slip until a leg is added
+  hideEvSlipWhenEmpty: false,
+  slipDefaultSource: 'cno',            // EV Bet Slip opens on CNO's fair odds or your sharps ('cno' / 'sharp')          // Positive EV: hide the EV Bet Slip until a leg is added
   layoutMode: 'auto',                  // phone layout: 'auto' (phones), 'phone' (always), 'desktop' (never)
   phoneHomeRedirect: true,             // phone layout: opening crazyninjaodds.com goes straight to Positive EV
   phoneCardMenuBtn: false,             // phone layout: a ⋯ button on each Positive EV card (same as a tap)
   discordChannelUrl: '',               // Copy for Discord then opens this channel (phone layout; desktop if allowed)
   discordOpenOnDesktop: false,
-  gameAvgColumn: false,                // game pages: an "Avg" column (average of the books' odds, by implied probability)
+  gameAvgColumn: false,
+  dateDaysColor: true,
+  deskCalc: true,                      // desktop: Calc opens the extension's calc popup
+  pwrFavOn: false,                     // power method for heavy favorites (blended in from worst-case)
+  pwrFavStart: -250,                   //   blend starts once the worst-case fair odds pass this
+  pwrFavEnd: -400,                     //   all power from here on                 // results tables and phone cards: game dates redder for each day out                // game pages: an "Avg" column (average of the books' odds, by implied probability)
   discordPingNames: false,             // Copy for Discord: use each book's ping name (below) instead of its name
   discordPings: {},                    // { CZR: '@CZRPromos', ... } by sportsbook short code
   useClassicFilterView: false,          // Switch to Classic / Enhanced View (was in the site's localStorage)
@@ -103,7 +154,6 @@ function cnoApplyLayoutClass() {
 // First load in the phone layout: keep the page covered ("Loading…") until the phone screen is
 // ready (mobile.js takes the cover off), instead of flashing CNO's desktop page. Opening the home
 // page fresh (typed, bookmark, home-screen shortcut) goes straight to Positive EV.
-function lhBootPath() { return /\/site\/tools\/positive-ev\.aspx$/i.test(location.pathname); }
 function lhHomePath() { return /^\/(default\.aspx)?$/i.test(location.pathname); }
 function lhBoot(on) {
   const el = document.documentElement;
@@ -159,7 +209,9 @@ function cnoMigrateSiteLocalSettings(done) {
   let ls;
   try { ls = window.localStorage; } catch (e) { ls = null; }
   if (!ls || !/crazyninja/i.test(window.location.hostname || '')) { done(); return; }
+  cnoBootMark('migrate asked');
   chrome.storage.local.get(['useClassicFilterView', 'enableRightClickDevig', 'excludePlayerUndersByPage'], (have) => {
+    have = have || {};
     const out = {};
     const classic = ls.getItem('cno_use_classic_view');
     if (classic !== null && have.useClassicFilterView === undefined) out.useClassicFilterView = classic === 'true';
@@ -185,20 +237,81 @@ function cnoMigrateSiteLocalSettings(done) {
   });
 }
 
+// Each step of loading the settings, for the problem report ("migrate asked > migrate done > …")
+function cnoBootMark(step) {
+  try { if (typeof cnoDiag !== 'undefined') { (cnoDiag.boot = cnoDiag.boot || []).push(step); if (cnoDiag.boot.length > 20) cnoDiag.boot.shift(); } } catch (e) { /* ignore */ }
+}
 function refreshUserSettings(callback) {
-  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    cnoMigrateSiteLocalSettings(() => {
-      chrome.storage.local.get(JSON.parse(JSON.stringify(CNO_USER_SETTING_DEFAULTS)), (items) => {
-        userSettings = items;
-        userSettingsLoaded = true;
-        if (callback) callback();
-      });
-    });
-  } else {
+  if (!(typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local)) {
     userSettingsLoaded = true;
     if (callback) callback();
+    return;
+  }
+  // The first load on a page never waits more than 3 seconds: if the browser doesn't answer (seen
+  // in Orion on iPhone), the extension starts with the default settings and switches to the saved
+  // ones if they arrive later. Nothing here may throw out of this function (that stopped all of
+  // the extension's start-up).
+  let done = false;
+  const finish = (items, how) => {
+    cnoBootMark(how);
+    if (done) {
+      if (how === 'settings loaded') { userSettings = items; if (typeof runAll === 'function') try { runAll(); } catch (e) { /* ignore */ } }
+      return;
+    }
+    done = true;
+    userSettings = items;
+    userSettingsLoaded = true;
+    if (callback) callback();
+  };
+  const first = !userSettingsLoaded;
+  const fallback = first ? setTimeout(() => finish(JSON.parse(JSON.stringify(CNO_USER_SETTING_DEFAULTS)), 'no answer in 3 s: using defaults'), 3000) : null;
+  const ask = () => {
+    try {
+      chrome.storage.local.get(JSON.parse(JSON.stringify(CNO_USER_SETTING_DEFAULTS)), (items) => {
+        if (fallback) clearTimeout(fallback);
+        finish(items && typeof items === 'object' ? items : JSON.parse(JSON.stringify(CNO_USER_SETTING_DEFAULTS)), 'settings loaded');
+      });
+      cnoBootMark('settings asked');
+    } catch (e) { cnoBootMark(`settings ask failed: ${e && e.message || e}`); }
+  };
+  try {
+    cnoMigrateSiteLocalSettings(() => { cnoBootMark('migrate done'); ask(); });
+  } catch (e) {
+    cnoBootMark(`migrate failed: ${e && e.message || e}`);
+    ask();
   }
 }
+
+// ---------- Sportsbook links on iPhone / iPad ----------
+// iPhone only hands a link to the book's app when the navigation comes straight from the tap. A
+// book link opened in a new tab got stuck on CNO's forwarding page ("Object moved to here") until
+// refreshed, so there book links open in the same tab (the app opens; without it, the book's site
+// does and Back returns to CNO). Orion asks for desktop sites, so a touch "Mac" counts too.
+function cnoIsIos() {
+  try {
+    const ua = navigator.userAgent || '';
+    return /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+  } catch (e) { return false; }
+}
+function cnoIsBookUrl(href) { return /\/site\/redirect\/deeplink\.aspx/i.test(String(href || '')); }
+// Open a sportsbook link: same tab on iPhone, new tab elsewhere
+function cnoOpenBook(url) {
+  if (!url) return;
+  if (cnoIsIos()) location.href = url;
+  else window.open(url, '_blank', 'noopener');
+}
+try {
+  if (/(^|\.)crazyninjaodds\.com$/i.test(location.hostname)) {
+    document.addEventListener('click', (e) => {
+      if (e.defaultPrevented || e.button !== 0 || !cnoIsIos()) return;
+      const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a || (a.target || '').toLowerCase() !== '_blank') return;
+      if (!cnoIsBookUrl(a.href) && !a.classList.contains('lh-bet-open') && !a.closest('.cno-slip-actions-main')) return;
+      e.preventDefault();
+      location.href = a.href;
+    }, true);
+  }
+} catch (e) { /* ignore */ }
 
 function getFilterAccordionContainer() {
   const accordion = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion');
@@ -232,7 +345,7 @@ if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged)
       if (container && container.dataset.originalHTML) {
         container.innerHTML = container.dataset.originalHTML;
         delete container.dataset.restyled;
-        container.classList.add('cno-ready');
+        container.classList.toggle('cno-ready', true);
       }
     }
 
@@ -320,25 +433,6 @@ function createBadgeStatic(percentage, isCompact = false, isProphetX = false) {
   return `<span class="cno-badge"${titleAttr} style="background:#f1f5f9; color:#475569; ${paddingStyle} font-weight:500; margin-left:4px; display:inline-block; border:1px solid #e2e8f0;">${percentage}%</span>`;
 }
 
-function convertOddsInContainer(container, isCompact = false, isProphetX = false) {
-  if (!userSettings.enablePctBadges) {
-    const existing = container.querySelector('.cno-badge');
-    if (existing) existing.remove();
-    delete container.dataset.converted;
-    return;
-  }
-
-  if (!container || container.dataset.converted) return;
-
-  const rawText = container.textContent.trim();
-  const pct = americanToPercentage(rawText);
-
-  if (pct) {
-    container.insertAdjacentHTML('beforeend', createBadgeStatic(pct, isCompact, isProphetX));
-    container.dataset.converted = "true";
-  }
-}
-
 // ====================================================
 // GAME ODDS: BOOK LIST (Google Sheet: ShortCode, FullName, IsPercentage, ShowByDefault)
 // Shared by the options page and the game page.
@@ -346,6 +440,8 @@ function convertOddsInContainer(container, isCompact = false, isProphetX = false
 
 const CNO_BOOKS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTS09M-p05Qs9ZTzM2VtV5S7g9i9HA3Fw7XqwH_Sv7h8xYwyoixibXoCxPx46Ojxex0l76o5oAEJuWe/pub?gid=83233817&single=true&output=csv';
 const CNO_BOOKS_CACHE_KEY = 'cno_books_sheet_cache';
+const CNO_BOOKS_CACHE_AT_KEY = 'cno_books_sheet_cache_at'; // when the saved copy was last read from the sheet
+const CNO_BOOKS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;      // CNO pages re-read it after a week
 const CNO_GAME_BOOK_VIS_KEY = 'gameBookVisibility'; // { SHORTCODE: true|false } – user choices only
 
 function parseCsvLine(line) {
@@ -419,29 +515,99 @@ function cnoDiscordBook(name) {
   const pings = userSettings.discordPings || {};
   const want = cnoPingNorm(book);
   let code = cnoPingNameToCode && cnoPingNameToCode.get(want);
-  if (!code && typeof BOOK_HEADER_FULLNAME_MAP !== 'undefined') {
-    const hit = Object.entries(BOOK_HEADER_FULLNAME_MAP).find(([c, full]) => cnoPingNorm(full) === want || cnoPingNorm(c) === want);
+  let headerMap = null; // declared in features-ui.js (try: Orion throws on typeof before it's declared)
+  try { headerMap = typeof BOOK_HEADER_FULLNAME_MAP !== 'undefined' ? BOOK_HEADER_FULLNAME_MAP : null; } catch (e) { /* not yet */ }
+  if (!code && headerMap) {
+    const hit = Object.entries(headerMap).find(([c, full]) => cnoPingNorm(full) === want || cnoPingNorm(c) === want);
     if (hit) code = hit[0];
   }
   const ping = code ? String(pings[String(code).toUpperCase()] || '').trim() : '';
-  return ping || book;
+  return ping ? cnoDiscordPingText(ping) : book;
+}
+// A ping can be a name ("@CZRPromos") or a Discord role ID. Pasted text only becomes a ping up to
+// the first space, so a name like "@Betrivers Promos" can't work; a role ID can: it's written as
+// <@&ID>, which Discord turns into the full ping when the message is sent.
+function cnoDiscordPingText(ping) {
+  const p = String(ping || '').trim();
+  if (/^<@&\d{15,22}>$/.test(p)) return p;
+  const id = p.match(/^@?&?(\d{15,22})$/);
+  return id ? `<@&${id[1]}>` : p;
 }
 
 // Fetch the sheet (falls back to the last good copy if it can't be reached)
+// callback(books, { fresh }): fresh = read from the sheet just now (false = the last saved copy)
 function loadBooksList(callback) {
-  const useCache = () => {
-    chrome.storage.local.get([CNO_BOOKS_CACHE_KEY], (d) => callback(parseBooksCsv(d && d[CNO_BOOKS_CACHE_KEY])));
+  // why: what went wrong reading the sheet (shown in the Ping Names popup)
+  const useCache = (why) => {
+    chrome.storage.local.get([CNO_BOOKS_CACHE_KEY], (d) => callback(parseBooksCsv(d && d[CNO_BOOKS_CACHE_KEY]), { fresh: false, why: String(why || '') }));
   };
-  fetch(CNO_BOOKS_CSV_URL)
-    .then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
+  fetch(CNO_BOOKS_CSV_URL, { cache: 'no-store' })
+    .then(r => { if (!r.ok) throw new Error(`the sheet answered ${r.status}`); return r.text(); })
     .then(text => {
       const books = parseBooksCsv(text);
-      if (!books.length) return useCache();
-      chrome.storage.local.set({ [CNO_BOOKS_CACHE_KEY]: text });
-      callback(books);
+      if (!books.length) return useCache(`the sheet sent something that isn't the book list (starts "${String(text).replace(/\s+/g, ' ').slice(0, 40)}")`);
+      chrome.storage.local.set({ [CNO_BOOKS_CACHE_KEY]: text, [CNO_BOOKS_CACHE_AT_KEY]: Date.now() });
+      callback(books, { fresh: true });
     })
-    .catch(useCache);
+    .catch((e) => {
+      const pageWhy = e && e.message ? e.message : 'failed';
+      // Second try: the background script reads it (a different part of the browser)
+      try {
+        chrome.runtime.sendMessage({ type: 'cno-fetch-books' }, (r) => {
+          const le = chrome.runtime.lastError;
+          const books = r && r.ok ? parseBooksCsv(r.text) : [];
+          if (!le && books.length) {
+            chrome.storage.local.set({ [CNO_BOOKS_CACHE_KEY]: r.text, [CNO_BOOKS_CACHE_AT_KEY]: Date.now() });
+            callback(books, { fresh: true });
+          } else useCache(`couldn't read the sheet: ${pageWhy}; background: ${le ? le.message : (r && r.error) || (r && r.ok ? 'not the book list' : 'no answer')}`);
+        });
+      } catch (e2) { useCache(`couldn't read the sheet: ${pageWhy}`); }
+    });
 }
+// Third route, on CNO pages only: CNO's own page reads the sheet (page-bridge.js runs inside the
+// page and passes the text back). Firefox on Android refused the extension's own reads
+// ("NetworkError") while an ordinary web page could still read it. Used when the saved copy is
+// missing, has no Discord ping presets, or is over a week old.
+function cnoBooksFromPage(callback) {
+  let done = false;
+  const finish = (books, why) => { if (done) return; done = true; window.removeEventListener('message', onMsg); callback(books, why); };
+  const onMsg = (ev) => {
+    const d = ev && ev.data;
+    if (ev.source !== window || !d || d.source !== 'lh-bridge' || d.type !== 'lh-books-text') return;
+    const books = d.ok ? parseBooksCsv(d.text) : [];
+    if (books.length) {
+      chrome.storage.local.set({ [CNO_BOOKS_CACHE_KEY]: String(d.text), [CNO_BOOKS_CACHE_AT_KEY]: Date.now() });
+      finish(books, '');
+    } else finish([], d.ok ? 'not the book list' : String(d.error || 'failed'));
+  };
+  window.addEventListener('message', onMsg);
+  window.postMessage({ source: 'lh-ext', type: 'lh-books-fetch' }, location.origin);
+  setTimeout(() => finish([], 'no answer from the page'), 20000);
+}
+function cnoBooksRefreshOnCnoPage() {
+  chrome.storage.local.get([CNO_BOOKS_CACHE_KEY, CNO_BOOKS_CACHE_AT_KEY], (d) => {
+    const list = parseBooksCsv(d && d[CNO_BOOKS_CACHE_KEY]);
+    const at = Number(d && d[CNO_BOOKS_CACHE_AT_KEY]) || 0;
+    const hasPresets = list.some(b => b.pings && (b.pings.cno || b.pings.noliver));
+    if (list.length && hasPresets && Date.now() - at < CNO_BOOKS_MAX_AGE_MS) return; // still good
+    loadBooksList((books, info) => {
+      if (info && info.fresh) return;
+      cnoBooksFromPage((b, why) => { if (typeof cnoDiag !== 'undefined' && !b.length) cnoDiag.note('books-page', new Error(why)); });
+    });
+  });
+}
+try {
+  if (typeof location !== 'undefined' && /(^|\.)crazyninjaodds\.com$/i.test(location.hostname) && typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+    setTimeout(() => { try { cnoBooksRefreshOnCnoPage(); } catch (e) { /* ignore */ } }, 3000);
+  }
+} catch (e) { /* ignore */ }
+// The book sheet's address pattern (what the browser must allow the extension to read; Firefox,
+// including on Android, can leave it off until you allow it)
+const CNO_BOOKS_SHEET_ORIGIN = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTS09M-p05Qs9ZTzM2VtV5S7g9i9HA3Fw7XqwH_Sv7h8xYwyoixibXoCxPx46Ojxex0l76o5oAEJuWe/*';
+// Google sends a published sheet from googleusercontent.com (docs.google.com forwards there).
+// Firefox on Android blocked that step ("NetworkError") without access to it; it's optional, asked
+// for only when reading the sheet fails.
+const CNO_SHEETS_CONTENT_ORIGIN = 'https://*.googleusercontent.com/*';
 
 function isBookShown(book, visibility) {
   return (visibility && typeof visibility[book.shortCode] === 'boolean') ? visibility[book.shortCode] : book.showByDefault;
@@ -910,12 +1076,13 @@ const CNO_BACKUP_HELPER_EXTRA_KEYS = [
   'cno_game_pair_lines',     // game page: pair 2-/3-way lines
   'cno_game_liq_threshold',  // game page: liquidity highlight
   'cno_default_boost',       // Odds Boost: default amount for each boost type
+  'cno_default_min_liq',     // Arbitrage / Low Hold: default Minimum Liquidity for each page
   'sharpShowBetSize'         // Sharp FV popup: show / hide bet size
 ];
 const CNO_BACKUP_FILTERS_KEY = 'cno_saved_filters';
 const CNO_BACKUP_SHARP_KEY = 'sharpBookConfig';
 const CNO_STORAGE_NOT_BACKED_UP = [
-  'cno_books_sheet_cache', 'cno_site_defaults_cache', 'cno_dismissed_notice',
+  'cno_books_sheet_cache', 'cno_books_sheet_cache_at', 'cno_site_defaults_cache', 'cno_dismissed_notice',
   'cno_sharps_auto_defaults', 'lh_tip_default_sharps', // first-time note about the default sharp books
   'cno_last_update_check', 'cno_checked_version', 'updateAvailable', 'latestVersion',
   'downloadUrl', 'releasePageUrl',
@@ -1241,6 +1408,21 @@ function cnoSharpSetLabel(s) {
 let cnoScanEpoch = 0;
 setInterval(() => { cnoScanEpoch++; }, 10000);
 
+// Elements CNO puts on the page once (its Calc popup's fields, the filter boxes), looked up by an
+// id fragment. Searching the whole page by id fragment every half second is slow on big pages, so
+// a search is remembered until one of the elements leaves the page, CNO loads new results, or
+// 10 seconds pass (cnoScanEpoch).
+let cnoQGen = 0;
+try { document.addEventListener('lh-cno-end', () => { cnoQGen++; }); } catch (e) { /* ignore */ }
+const cnoQCache = new Map();
+function cnoQueryAllCached(sel) {
+  const hit = cnoQCache.get(sel);
+  if (hit && hit.epoch === cnoScanEpoch && hit.gen === cnoQGen && hit.els.every(e => e.isConnected)) return hit.els;
+  const els = Array.from(document.querySelectorAll(sel));
+  cnoQCache.set(sel, { els, epoch: cnoScanEpoch, gen: cnoQGen });
+  return els;
+}
+
 // getCleanCellText, remembered per cell
 function cnoCellText(cell) {
   if (!cell) return '';
@@ -1339,4 +1521,145 @@ function cnoDiscordCopyLabel() {
   const url = String((typeof userSettings !== 'undefined' && userSettings.discordChannelUrl) || '').trim();
   const phone = typeof cnoIsPhoneLayout === 'function' && cnoIsPhoneLayout();
   return url && (phone || userSettings.discordOpenOnDesktop) ? 'Copy and Open Discord' : 'Copy for Discord';
+}
+
+// Problem report: this file ran to the end
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('config end'); } catch (e) { /* ignore */ }
+
+
+// ====================================================
+// DEVIG MATH (on the device) + POWER METHOD FOR HEAVY FAVORITES
+// The four methods match CNO's devigger (checked on 300+ lines and 50 parlays, Dec 2026).
+// probs: each side's implied chance (with vig); returns each side's fair chance.
+// ====================================================
+function cnoDevigBisect(f, lo, hi) {
+  for (let i = 0; i < 200; i++) { const m = (lo + hi) / 2; if ((f(lo) > 0) === (f(m) > 0)) lo = m; else hi = m; }
+  return (lo + hi) / 2;
+}
+function cnoDevigLocal(probs, method) {
+  const p = probs.map(Number);
+  const S = p.reduce((a, b) => a + b, 0);
+  const mult = () => p.map(x => x / S);
+  const add = () => p.map(x => x - (S - 1) / p.length);
+  const power = () => { const k = cnoDevigBisect(k => p.reduce((a, x) => a + Math.pow(x, k), 0) - 1, 1e-6, 50); return p.map(x => Math.pow(x, k)); };
+  const shin = () => {
+    const f = (z, x) => (Math.sqrt(z * z + 4 * (1 - z) * x * x / S) - z) / (2 * (1 - z));
+    const z = cnoDevigBisect(z => p.reduce((a, x) => a + f(z, x), 0) - 1, -0.999, 0.999); // z < 0 on no-vig lines (as CNO)
+    return p.map(x => f(z, x));
+  };
+  if (method === 'multiplicative') return mult();
+  if (method === 'additive') return add();
+  if (method === 'power') return power();
+  if (method === 'shin') return shin();
+  // Worst-case: for each side, the lowest fair chance of the four
+  const all = [mult(), add(), power(), shin()];
+  return p.map((_, i) => Math.min(...all.map(a => a[i])));
+}
+function cnoAmericanToProb(odds) {
+  const a = parseFloat(String(odds).replace('+', ''));
+  if (!isFinite(a) || Math.abs(a) < 100) return NaN;
+  return a < 0 ? -a / (-a + 100) : 100 / (a + 100);
+}
+function cnoProbToAmericanNum(p) { return p >= 0.5 ? -(p / (1 - p)) * 100 : ((1 - p) / p) * 100; }
+
+// Power for heavy favorites: how much power to use for a favorite.
+// wcP: its worst-case fair chance; vig: the market's vig (0.045 = 4.5%).
+// Odds: none until the worst-case fair odds pass the start point, all power by the end point
+// (linear in the odds). Vig: full up to 5%, none from 8%. Returns null when it doesn't apply.
+const CNO_PWR_VIG_FULL = 0.05, CNO_PWR_VIG_NONE = 0.08;
+function cnoPwrSettings() {
+  const s = typeof userSettings !== 'undefined' ? userSettings : {};
+  const num = (v, d) => { const n = parseFloat(v); return isFinite(n) && n <= -100 ? n : d; };
+  let start = num(s.pwrFavStart, -250), end = num(s.pwrFavEnd, -400);
+  if (end > start) [start, end] = [end, start];
+  return { on: !!s.pwrFavOn, start, end };
+}
+function cnoPwrShare(wcP, vig) {
+  const st = cnoPwrSettings();
+  if (!st.on || !(wcP >= 0.5 && wcP < 1) || !(vig > 0)) return null;
+  const wcOdds = cnoProbToAmericanNum(wcP); // negative
+  if (wcOdds > st.start) return null;          // not past the start point
+  const oddsW = st.end === st.start ? 1 : Math.min(1, (st.start - wcOdds) / (st.start - st.end));
+  const vigW = vig <= CNO_PWR_VIG_FULL ? 1 : (vig >= CNO_PWR_VIG_NONE ? 0 : (CNO_PWR_VIG_NONE - vig) / (CNO_PWR_VIG_NONE - CNO_PWR_VIG_FULL));
+  return { share: oddsW * vigW, oddsW, vigW };
+}
+// Blend: worst-case chance + share of the way to power's chance
+function cnoPwrBlend(wcP, pwP, vig) {
+  const sh = cnoPwrShare(wcP, vig);
+  if (!sh || !(pwP > 0 && pwP < 1)) return null;
+  return Object.assign(sh, { p: wcP + sh.share * (pwP - wcP), wcP, pwP, vig });
+}
+// The tag text and its explanation
+function cnoPwrTagText(b) { return `PWR ${Math.round(b.share * 100)}%`; }
+function cnoPwrExplain(b, extra) {
+  const am = (p) => { const v = Math.round(cnoProbToAmericanNum(p)); return v > 0 ? `+${v}` : String(v); };
+  const lines = [`Power for favorites: ${Math.round(b.share * 100)}% power`,
+    `Worst-case FV ${am(b.wcP)} · Power FV ${am(b.pwP)} → ${am(b.p)}`];
+  const vigTxt = `vig ${(b.vig * 100).toFixed(1)}%${b.vigW < 1 ? ` (high vig: ${Math.round(b.vigW * 100)}% of the blend)` : ''}`;
+  lines.push(extra ? `${extra} · ${vigTxt}` : vigTxt.charAt(0).toUpperCase() + vigTxt.slice(1));
+  return lines.join('\n');
+}
+
+// ----------------------------------------------------
+// The devigger worked out on the device, in the same shape as CNO's devigger API answer
+// ({ 'Leg#1': { Odds, MarketJuice, FairValue }, Final: { FairValue, EV_Percentage, Kelly_Full,
+// FB_Percentage } }). LegOdds: legs separated by commas (a parlay); each leg "-120/+100" (2- or
+// 3-way), one price ("-130.5", already fair), AVG(a,b,..)/AVG(..) or AVGB(a/b,c/d). AVG averages
+// the implied chances and rounds to whole American odds, as CNO does. Boost: profit boost
+// (Boost_Bool / Boost_Text %), as the API's Boost_Type 0.
+// ----------------------------------------------------
+function cnoRoundAwayFromZero(x) { return x < 0 ? -Math.round(-x) : Math.round(x); }
+function cnoSplitTop(text, sep) {
+  const out = []; let depth = 0, cur = '';
+  for (const ch of String(text)) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === sep && !depth) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out.map(s => s.trim()).filter(s => s !== '');
+}
+// One leg -> its sides' implied chances (with vig)
+function cnoLegProbs(leg) {
+  const t = String(leg).trim();
+  const avgRound = (ps) => {
+    const p = ps.reduce((a, b) => a + b, 0) / ps.length;
+    return cnoAmericanToProb(cnoRoundAwayFromZero(cnoProbToAmericanNum(p)));
+  };
+  let m = t.match(/^AVGB\((.*)\)$/i);
+  if (m) {
+    const books = cnoSplitTop(m[1], ',').map(b => b.split('/').map(cnoAmericanToProb));
+    const n = books[0].length;
+    if (!books.every(b => b.length === n && b.every(p => p > 0 && p < 1))) throw new Error(`can't read ${t}`);
+    return books[0].map((_, i) => avgRound(books.map(b => b[i])));
+  }
+  return cnoSplitTop(t, '/').map(side => {
+    const a = side.match(/^AVG\((.*)\)$/i);
+    const p = a ? avgRound(cnoSplitTop(a[1], ',').map(cnoAmericanToProb)) : cnoAmericanToProb(side);
+    if (!(p > 0 && p < 1)) throw new Error(`can't read ${t}`);
+    return p;
+  });
+}
+function cnoDevigLocalApi(legOdds, finalOdds, method, extra) {
+  const legs = cnoSplitTop(String(legOdds).split('//')[0], ',');
+  if (!legs.length) throw new Error('no legs');
+  const out = {};
+  let P = 1;
+  legs.forEach((leg, i) => {
+    const probs = cnoLegProbs(leg);
+    const juice = probs.reduce((a, b) => a + b, 0) - 1;
+    const fair = probs.length === 1 ? probs[0] : cnoDevigLocal(probs, method || 'worstcase')[0];
+    out[`Leg#${i + 1}`] = { Odds: leg, MarketJuice: probs.length === 1 ? 0 : juice, FairValue: fair };
+    P *= fair;
+  });
+  const fo = parseFloat(String(finalOdds).replace('+', ''));
+  const dec = fo < 0 ? 1 + 100 / -fo : 1 + fo / 100;
+  const e = extra || {};
+  const boost = String(e.Boost_Bool) === '1' ? (parseFloat(String(e.Boost_Text || '').replace(/[^0-9.-]/g, '')) || 0) : 0;
+  const bd = 1 + (dec - 1) * (1 + boost / 100);
+  const ev = P * bd - 1;
+  // Odds: the boosted odds, whole American odds (as the API)
+  const bo = cnoRoundAwayFromZero(bd >= 2 ? (bd - 1) * 100 : -100 / (bd - 1));
+  out.Final = { Odds: bo > 0 ? `+${bo}` : String(bo), FairValue: P, EV_Percentage: ev, Kelly_Full: ev / (bd - 1) * 100, FB_Percentage: P * (bd - 1) };
+  return out;
 }

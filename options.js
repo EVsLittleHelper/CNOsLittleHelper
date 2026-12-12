@@ -16,13 +16,19 @@ document.addEventListener('DOMContentLoaded', () => {
     customSharpDevig: true,
     excludePlayerUndersDefault: false,
     hideEvSlipWhenEmpty: false,
+    slipDefaultSource: 'cno',
     layoutMode: 'auto',
     phoneHomeRedirect: true,
     phoneCardMenuBtn: false,
     discordChannelUrl: '',
     discordOpenOnDesktop: false,
     discordPingNames: false,
-    gameAvgColumn: false
+    gameAvgColumn: false,
+    dateDaysColor: true,
+    deskCalc: true,
+    pwrFavOn: false,
+    pwrFavStart: -250,
+    pwrFavEnd: -400
   }, (items) => {
     document.getElementById('enableFilterModernization').checked = items.enableFilterModernization;
     document.getElementById('enablePctBadges').checked = items.enablePctBadges;
@@ -39,6 +45,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('customSharpDevig').checked = items.customSharpDevig;
     document.getElementById('excludePlayerUndersDefault').checked = items.excludePlayerUndersDefault;
     document.getElementById('hideEvSlipWhenEmpty').checked = items.hideEvSlipWhenEmpty;
+    document.getElementById('slipDefaultSource').value = items.slipDefaultSource === 'sharp' ? 'sharp' : 'cno';
     document.getElementById('layoutMode').value = items.layoutMode || 'auto';
     document.getElementById('phoneHomeRedirect').checked = items.phoneHomeRedirect !== false;
     document.getElementById('phoneCardMenuBtn').checked = !!items.phoneCardMenuBtn;
@@ -46,6 +53,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('discordOpenOnDesktop').checked = !!items.discordOpenOnDesktop;
     document.getElementById('discordPingNames').checked = !!items.discordPingNames;
     document.getElementById('gameAvgColumn').checked = !!items.gameAvgColumn;
+    document.getElementById('dateDaysColor').checked = items.dateDaysColor !== false;
+    document.getElementById('pwrFavOn').checked = !!items.pwrFavOn;
+    document.getElementById('deskCalc').checked = items.deskCalc !== false;
+    document.getElementById('pwrFavStart').value = String(items.pwrFavStart);
+    document.getElementById('pwrFavEnd').value = String(items.pwrFavEnd);
     syncDensityEnabled();
   });
 
@@ -60,6 +72,7 @@ document.addEventListener('DOMContentLoaded', () => {
   densitySelect.addEventListener('click', (e) => e.stopPropagation()); // it sits inside the setting's <label>
   densitySelect.addEventListener('change', saveOptions);
   document.getElementById('layoutMode').addEventListener('change', saveOptions);
+  document.getElementById('slipDefaultSource').addEventListener('change', saveOptions);
   document.getElementById('discordChannelUrl').addEventListener('change', saveOptions);
   document.getElementById('modernizeMainTables').addEventListener('change', syncDensityEnabled);
 
@@ -122,14 +135,24 @@ function saveOptions() {
     customSharpDevig: document.getElementById('customSharpDevig').checked,
     excludePlayerUndersDefault: document.getElementById('excludePlayerUndersDefault').checked,
     hideEvSlipWhenEmpty: document.getElementById('hideEvSlipWhenEmpty').checked,
+    slipDefaultSource: document.getElementById('slipDefaultSource').value,
     layoutMode: document.getElementById('layoutMode').value,
     phoneHomeRedirect: document.getElementById('phoneHomeRedirect').checked,
     phoneCardMenuBtn: document.getElementById('phoneCardMenuBtn').checked,
     discordChannelUrl: document.getElementById('discordChannelUrl').value.trim(),
     discordOpenOnDesktop: document.getElementById('discordOpenOnDesktop').checked,
     discordPingNames: document.getElementById('discordPingNames').checked,
-    gameAvgColumn: document.getElementById('gameAvgColumn').checked
+    gameAvgColumn: document.getElementById('gameAvgColumn').checked,
+    dateDaysColor: document.getElementById('dateDaysColor').checked,
+    pwrFavOn: document.getElementById('pwrFavOn').checked,
+    deskCalc: document.getElementById('deskCalc').checked,
+    pwrFavStart: cnoReadFavOdds('pwrFavStart', -250),
+    pwrFavEnd: cnoReadFavOdds('pwrFavEnd', -400)
   };
+  // The end point must be a heavier favorite than the start point
+  if (settings.pwrFavEnd > settings.pwrFavStart) [settings.pwrFavStart, settings.pwrFavEnd] = [settings.pwrFavEnd, settings.pwrFavStart];
+  document.getElementById('pwrFavStart').value = String(settings.pwrFavStart);
+  document.getElementById('pwrFavEnd').value = String(settings.pwrFavEnd);
 
   chrome.storage.local.set(settings, () => {
     const status = document.getElementById('status');
@@ -252,7 +275,7 @@ function cnoSendProblemReportFromSettings() {
     if (last && last.report) {
       const mins = Math.max(0, Math.round((Date.now() - (last.at || 0)) / 60000));
       text += `\n\nLast report from a CNO page (${mins} min ago):\n${last.report}`;
-    }
+    } else text += "\n\nNo report from a CNO page yet (the extension may not have run there; open a CNO page for 15 seconds, then send this again).";
     if (text.length > 1900) text = text.slice(0, 1900) + '\n(cut short)';
     cnoDiagSend(text);
   };
@@ -314,6 +337,11 @@ function openDiscordPingsModal() {
   const footer = document.createElement('div');
   footer.style.cssText = 'padding:8px 16px; font-size:0.76rem; color:#64748b; background:#f8fafc; border-top:1px solid #e2e8f0;';
   footer.textContent = 'Used when "Use Discord ping names" is on. Leave a box empty to keep the book\'s name. Changes save automatically.';
+  // Role IDs: needed for pings with a space in the name (pasted text pings only up to the space)
+  const idTip = document.createElement('div');
+  idTip.style.marginTop = '5px';
+  idTip.textContent = 'Two-word pings (like "@Betrivers Promos") need the role\'s ID instead of its name: paste the ID in the box. To get it in Discord: Settings → Advanced → turn on Developer Mode, then right-click the role (in the server\'s roles, or its ping in a message) → Copy Role ID. It only works in that role\'s own server.';
+  footer.appendChild(idTip);
 
   content.append(header, toolbar, body, footer);
   modal.appendChild(content);
@@ -325,8 +353,39 @@ function openDiscordPingsModal() {
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
   window.addEventListener('keydown', onKey);
 
-  loadBooksList((books) => {
+  // A short note under the toolbar (e.g. the sheet couldn't be read)
+  const note = document.createElement('div');
+  note.style.cssText = 'display:none; padding:8px 16px; font-size:0.8rem; line-height:1.4; color:#92400e; background:#fffbeb; border-bottom:1px solid #fde68a;';
+  content.insertBefore(note, body);
+  const showNote = (text, withAllow) => {
+    note.textContent = text;
+    note.style.display = 'block';
+    if (withAllow) {
+      const allow = document.createElement('button');
+      allow.type = 'button'; allow.className = 'setting-button'; allow.textContent = 'Allow access';
+      allow.style.marginLeft = '8px';
+      allow.addEventListener('click', () => {
+        try {
+          chrome.permissions.request({ origins: [CNO_BOOKS_SHEET_ORIGIN, CNO_SHEETS_CONTENT_ORIGIN] }, (ok) => { if (ok) { closeModal(); openDiscordPingsModal(); } });
+        } catch (e) { /* ignore */ }
+      });
+      note.appendChild(allow);
+    }
+  };
+
+  loadBooksList((books, info) => {
     if (!books.length) { body.textContent = "Couldn't load the book list right now. Please try again later."; return; }
+    const hasPresets = books.some(b => b.pings && (b.pings.cno || b.pings.noliver));
+    if (!(info && info.fresh) && !hasPresets) {
+      // Couldn't read the sheet (and the saved copy is from before the presets): usually the
+      // browser hasn't been allowed to read it yet
+      const origins = [CNO_BOOKS_SHEET_ORIGIN, CNO_SHEETS_CONTENT_ORIGIN];
+      const check = (cb) => { try { chrome.permissions.contains({ origins }, cb); } catch (e) { cb(true); } };
+      const why = info && info.why ? ` (${info.why})` : '';
+      check((granted) => showNote(granted
+        ? `The presets aren't available: the book sheet couldn't be read on this device${why}. Open any CrazyNinjaOdds page, wait a few seconds, then open this window again (CNO pages can read the sheet for the extension).`
+        : `The presets come from the book sheet, which this browser needs your OK to read (Google sends it from googleusercontent.com)${why}.`, !granted));
+    }
     chrome.storage.local.get({ discordPings: {} }, (data) => {
       const pings = Object.assign({}, data.discordPings || {});
       let saveT = null;
@@ -366,6 +425,10 @@ function openDiscordPingsModal() {
       });
       fill.addEventListener('click', () => {
         const key = preset.value;
+        if (!inputs.some(x => x.book.pings && x.book.pings[key])) {
+          showNote(`The ${preset.options[preset.selectedIndex].text} preset has no names in the book sheet on this device yet. Nothing was changed.`, false);
+          return;
+        }
         const hasAny = inputs.some(x => x.inp.value.trim());
         if (hasAny && !confirm(`Replace the ping names in every box with the ${preset.options[preset.selectedIndex].text} preset?`)) return;
         inputs.forEach(x => { const v = (x.book.pings && x.book.pings[key]) || ''; x.inp.value = v; pings[x.book.shortCode] = v; });
@@ -501,3 +564,23 @@ function syncDensityEnabled() {
   const on = document.getElementById('modernizeMainTables').checked;
   document.getElementById('mainTableDensity').disabled = !on;
 }
+
+
+// Favorite odds typed in Settings ("250" or "-250" -> -250); anything else keeps the default
+function cnoReadFavOdds(id, def) {
+  const n = parseFloat(String(document.getElementById(id).value).replace(/[^0-9.-]/g, ''));
+  if (!isFinite(n) || Math.abs(n) < 100) return def;
+  return -Math.round(Math.abs(n));
+}
+document.addEventListener('DOMContentLoaded', () => {
+  ['pwrFavStart', 'pwrFavEnd'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('click', (e) => e.stopPropagation()); // inside the setting's <label>
+    el.addEventListener('change', saveOptions);
+  });
+  // Opened at a section (e.g. options.html#devig from the devigger's "settings" link)
+  const id = decodeURIComponent(location.hash.slice(1));
+  const sec = id && document.getElementById(id);
+  if (sec) setTimeout(() => sec.scrollIntoView({ block: 'start' }), 150);
+});

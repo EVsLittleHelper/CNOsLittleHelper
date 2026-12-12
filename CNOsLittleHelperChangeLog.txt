@@ -1,3 +1,31 @@
+1.2.9
+FEATURE ADDITIONS:
+-- !!! iPhone now works using the extension with Gear Browser!!! 
+-- Improved Discord text styling
+-- Calc+ replaces CNO's calc pop-up on desktop : CNO's and your sharps' EV and QK side by side, the promo box, bet size, the odds at every book with each book's fair value, Copy for Discord, QR and a link to CNO's original calc. Arbitrage, Low Hold and hedge bets get a two-bet layout. On by default (Settings > Results tables)
+-- Fair values are handled on device instead of through CNO's Devigger, so sharp fair values, the bet slip and the Calc popup load faster (same results as CNO's Devigger)
+-- Power method for heavy favorites (off by default, Settings > Custom Sharps & Devigging): blends worst-case into power for big favorites, with adjustable start and end points. Used in the bet slip, phone bet sheet and sharp fair values, plus a checkbox on CNO's Devigger. Adjusted values show a small "PWR" tag
+-- EV Bet Slip: bets from a game that's already in your slip show in gray text with an SGP tag to make it easier to build non-SGP parlays
+-- Game dates get redder the further out they are, up to 7+ days (Settings > Results tables, on by default; phone cards too)
+-- Exclude button next to the filter icons in the results table (desktop)
+-- EV Bet Slip: choose whether it opens on CNO or your sharps (Settings > Results tables)
+-- Odds at every book: a fair value column for each book, and exchange odds show their % price
+-- Low Hold and Arbitrage: save a default Minimum Liquidity for each page (Set default | Clear next to the filter). Included in Backup & Restore and Import & Export
+-- Discord ping names: presets load from CNO's book list (kept for 7 days), and a role ID on its own becomes a role ping
+-- Phone bet sheet: switch the bet size between CNO and your sharps; QK shown for both
+-- Phone promo pages: a Sharps line in the sheet, with EV worked out for the promo
+-- Desktop filter panel: wider Event/Team and Bet Name boxes, "Within hrs" beside the event box, and two columns per row on narrower windows
+
+BUG FIXES:
+-- CNO's plain filter panel no longer flashes before the restyled one on page load (fully fixed, finally)
+-- iPhone (Orion): fixed a start-up error that could stop the extension
+-- iPhone: sportsbook links open the book's app instead of getting stuck on CNO's redirect page
+-- Discord ping presets now load on Firefox for Android
+-- The page no longer jumps when you click Update (desktop)
+-- Game Odds pages no longer slow down the longer they're left open
+-- "Odds at every book" shows a clear message with Try again when a game page can't be read
+-- Lower CPU use on phones and faster Updates
+
 1.2.8
 FEATURE ADDITIONS:
 -- Problem report: if part of the extension fails (e.g. on iPhone browsers like Orion and Gear), a bar on CNO pages offers "Send report", which opens the Bug form with the report filled in for you to submit (or Copy). Also "Send Problem Report" on the Settings page. The report has no personal info: version, browser, and what failed

@@ -1,3 +1,5 @@
+// Problem report: this file started (diag.js lists the order the browser ran the files in)
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('mobile-game'); } catch (e) { /* ignore */ }
 // ====================================================
 // PHONE LAYOUT: GAME ODDS (the games list and a game's odds)
 // Games list: a card per game, by day; tapping opens the game.
@@ -18,6 +20,7 @@ let lhGameLoaded = false;
 let lhGameHidden = null; // Set of hidden book codes (your game page settings), once read
 let lhGameAutoOpened = false;
 
+try {
 (function lhGameWatch() {
   if (!lhGamesListPage() && !lhGamePage() && !lhMarketsPage()) return;
   let hooked = false;
@@ -48,6 +51,33 @@ let lhGameAutoOpened = false;
   // Turning the phone redraws (portrait cards / landscape table)
   window.addEventListener('resize', () => { lhGameSig = ''; });
 })();
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile-game:23', e); }
+
+// The EV Bet Slip's legs (the slip itself only runs on Positive EV): lines from a game that already
+// has a leg in the slip are shown in gray with an SGP tag
+let lhGameSlipLegs = [];
+try {
+(function () {
+  try {
+    const key = typeof CNO_SLIP_KEY !== 'undefined' ? CNO_SLIP_KEY : 'cno_ev_slip';
+    const take = (v) => { lhGameSlipLegs = (v && Array.isArray(v.legs)) ? v.legs : []; lhGameSig = ''; };
+    chrome.storage.local.get([key], (d) => take(d && d[key]));
+    chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[key]) take(ch[key].newValue); });
+  } catch (e) { /* ignore */ }
+})();
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile-game:57', e); }
+// The side ids in the slip from this game page's game (null when none)
+function lhGameSlipSides() {
+  if (!lhGameSlipLegs.length || typeof cnoSlipGameId !== 'function') return null;
+  const here = cnoSlipGameId(location.href);
+  if (!here) return null;
+  const sides = new Set();
+  lhGameSlipLegs.forEach(l => {
+    if (cnoSlipGameId(l.gameUrl) !== here) return;
+    try { sides.add(new URL(l.gameUrl, location.origin).searchParams.get('side_id') || ''); } catch (e) { sides.add(''); }
+  });
+  return sides.size ? sides : null;
+}
 
 function lhLandscape() {
   const vv = window.visualViewport;
@@ -89,7 +119,7 @@ function processMobileGamesList() {
   const heads = hasTable ? cnoSlipHeads(table) : [];
   const rows = hasTable ? Array.from(table.querySelectorAll('tbody > tr:not(.footable-row-detail)'))
     .filter(r => r.children.length >= 3 && getComputedStyle(r).display !== 'none') : [];
-  const sig = `${rows.length}#` + rows.map(r => r.textContent).join('~');
+  const sig = `${typeof apRankingsMap !== 'undefined' ? apRankingsMap.size : 0}#${userSettings.enableApRankings ? 1 : 0}#${rows.length}#` + rows.map(r => r.textContent).join('~');
   if (sig === lhGameSig) return;
   lhGameSig = sig;
   const col = (n) => heads.indexOf(n);
@@ -107,11 +137,11 @@ function processMobileGamesList() {
     const card = lhEl(link ? 'a' : 'div', 'lh-card lh-game-card');
     if (link) card.href = link.href;
     const top = lhEl('div', 'lh-game-cardtop');
-    top.appendChild(lhEl('span', 'lh-game-name', cnoCellText(ev)));
-    top.appendChild(lhEl('span', 'lh-card-when', when.time || ''));
-    card.appendChild(top);
     const league = col('league') >= 0 ? cnoCellText(row.children[col('league')]) : '';
     const sport = col('sport') >= 0 ? cnoCellText(row.children[col('sport')]) : '';
+    top.appendChild(lhEl('span', 'lh-game-name', cnoApEventPair(cnoCellText(ev), league || sport).full));
+    top.appendChild(lhEl('span', 'lh-card-when', when.time || ''));
+    card.appendChild(top);
     card.appendChild(lhEl('div', 'lh-card-sub', [lhShortLeague(league), sport].filter(Boolean).join(' · ')));
     frag.appendChild(card);
   });
@@ -244,7 +274,7 @@ function processMobileGame() {
   if (!on || !lhGameHidden) return;
   const land = lhLandscape();
   document.documentElement.classList.toggle('lh-game-land', land);
-  const sig = `${land ? 'L' : 'P'}#${lhGameInfo().market}#${(lhGameId('DropDownListDevigMethod') || lhF('DropDownListDevigMethod') || {}).value}#` +
+  const sig = `${lhGameSlipLegs.map(l => l.lineId).join(',')}#${typeof apRankingsMap !== 'undefined' ? apRankingsMap.size : 0}#${userSettings.enableApRankings ? 1 : 0}#${land ? 'L' : 'P'}#${lhGameInfo().market}#${(lhGameId('DropDownListDevigMethod') || lhF('DropDownListDevigMethod') || {}).value}#` +
     (hasTable ? getGameDataRows(table).map(r => r.textContent).join('~') : 'none');
   if (sig === lhGameSig) return;
   lhGameSig = sig;
@@ -252,7 +282,7 @@ function processMobileGame() {
   const gi = lhGameInfo();
   const frag = document.createDocumentFragment();
   const head = lhEl('div', 'lh-game-head');
-  head.appendChild(lhEl('div', 'lh-game-title', gi.event));
+  head.appendChild(lhEl('div', 'lh-game-title', cnoApEventPair(gi.event, gi.league || gi.sport).full));
   head.appendChild(lhEl('div', 'lh-card-sub', [lhShortLeague(gi.league), gi.start].filter(Boolean).join(' · ')));
   frag.appendChild(head);
   if (!hasTable) {
@@ -293,6 +323,9 @@ function lhGameLineCard(line) {
   card.setAttribute('role', 'button');
   card.tabIndex = 0;
   card.dataset.sideIds = line.sides.map(s => s.row.id).filter(Boolean).join(' ');
+  // This game has a bet in the slip, and it isn't this line: gray, with an SGP tag
+  const slipSides = lhGameSlipSides();
+  const sameGame = !!slipSides && !line.sides.some(s => s.row.id && slipSides.has(s.row.id));
   const showAvg = !!userSettings.gameAvgColumn; // Settings > Game odds > Show Avg column
   const grid = lhEl('div', showAvg ? 'lh-gline-grid lh-gline-grid-avg' : 'lh-gline-grid');
   grid.appendChild(lhEl('span', ''));
@@ -319,6 +352,11 @@ function lhGameLineCard(line) {
     s.prices.forEach(x => { if (isFinite(x.ev) && (!top || x.ev > top.ev)) top = x; });
   });
   card.appendChild(grid);
+  if (sameGame && typeof cnoSgpTag === 'function') {
+    card.classList.add('lh-gline-samegame');
+    const firstName = grid.querySelector('.lh-gline-name');
+    if (firstName) firstName.appendChild(cnoSgpTag());
+  }
   // +EV badge: the best price above fair value at your shown books
   if (top && top.ev > 0) card.appendChild(lhEl('div', 'lh-gline-ev', `+${(top.ev * 100).toFixed(1)}% ${top.code}`));
   card.addEventListener('click', () => lhOpenGameLine(line));
@@ -494,7 +532,7 @@ function lhGamePriceMenu(anchor, line, s, x, sharpRes) {
   const book = getGameBookFullName(x.code);
   const items = [];
   if (x.url) {
-    items.push([`Open at ${x.code}`, () => window.open(x.url, '_blank', 'noopener')]);
+    items.push([`Open at ${x.code}`, () => cnoOpenBook(x.url)]);
     if (typeof openQrPopup === 'function') items.push(['QR code', () => openQrPopup(x.url, book, { event: gi.event, betName: s.name, odds: x.odds })]);
   }
   const cno = lhGameDevigUrl(gi, s, x.odds);
@@ -680,3 +718,6 @@ function lhRotateTip() {
     });
   } catch (e) { /* ignore */ }
 }
+
+// Problem report: this file ran to the end
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('mobile-game end'); } catch (e) { /* ignore */ }

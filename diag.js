@@ -17,6 +17,55 @@
   }
 })();
 
+// Some browsers (Orion on iPhone) may answer extension calls only with a promise and never call
+// the callback. Wrap the calls the extension makes with callbacks so the callback runs either way
+// (once: browsers that do both still call it a single time).
+(function () {
+  const wrap = (obj, name) => {
+    try {
+      const orig = obj && obj[name];
+      if (typeof orig !== 'function' || orig.lhWrapped) return;
+      const fn = function (...args) {
+        const cb = typeof args[args.length - 1] === 'function' ? args[args.length - 1] : null;
+        if (!cb) return orig.apply(this, args);
+        let done = false;
+        const once = (...r) => { if (done) return; done = true; cb(...r); };
+        args[args.length - 1] = once;
+        const ret = orig.apply(this, args);
+        if (ret && typeof ret.then === 'function') ret.then((v) => once(v), () => { /* the callback path reports errors */ });
+        return ret;
+      };
+      fn.lhWrapped = true;
+      obj[name] = fn;
+    } catch (e) { /* leave it as it is */ }
+  };
+  try {
+    const c = globalThis.chrome;
+    if (c && c.storage && c.storage.local) {
+      ['get', 'set', 'remove'].forEach(n => wrap(c.storage.local, n));
+      // get({ key: default, ... }) (asking with defaults) isn't answered by every browser (Orion on
+      // iPhone loaded a key list but never the settings): ask for the keys, then add the defaults
+      const area = c.storage.local;
+      const get = area.get;
+      const byKeys = function (keys, cb) {
+        if (!keys || typeof keys !== 'object' || Array.isArray(keys)) return get.apply(this, arguments);
+        const defaults = keys;
+        const fill = (items) => {
+          const out = {};
+          Object.keys(defaults).forEach(k => { out[k] = items && items[k] !== undefined ? items[k] : defaults[k]; });
+          return out;
+        };
+        if (typeof cb === 'function') return get.call(this, Object.keys(defaults), (items) => cb(fill(items)));
+        const ret = get.call(this, Object.keys(defaults));
+        return ret && typeof ret.then === 'function' ? ret.then(fill) : ret;
+      };
+      byKeys.lhWrapped = true;
+      try { area.get = byKeys; } catch (e) { /* leave it */ }
+    }
+    if (c && c.runtime) wrap(c.runtime, 'sendMessage');
+  } catch (e) { /* ignore */ }
+})();
+
 // The Bug form. `field` is the form's "entry." number for the report box (from the form's
 // "Get pre-filled link"); when empty, Send copies the report and opens the form to paste it.
 const CNO_DIAG_FORM = {
@@ -36,6 +85,7 @@ function cnoDiagOrphaned() {
 const cnoDiagIgnore = (msg) => /extension context invalidated|context invalidated/i.test(String(msg || ''));
 
 const cnoDiag = {
+  files: ['diag'],     // the extension's files, in the order the browser ran them ("x end" = finished)
   errors: [],          // { where, msg, at }
   bg: null,            // background check: { ok, errors } or { ok: false, why }
   started: Date.now(),
@@ -56,6 +106,8 @@ const cnoDiag = {
     window.addEventListener('error', (e) => {
       if (!ours(e.filename)) return;
       if (/^Script error\.?$/i.test(e.message || '') && !e.error) return; // another site's script (no details)
+      // A harmless browser notice (a layout settled over several frames), not an error
+      if (/ResizeObserver loop/i.test(e.message || '')) return;
       const f = (e.filename || '').split('/').pop();
       cnoDiag.note(f ? `${f}:${e.lineno || '?'}` : 'script', e.error || e.message);
     });
@@ -99,6 +151,27 @@ function cnoDiagPingOnce() {
   });
 }
 
+// Where the extension's start-up got to on this page (for the report)
+function cnoDiagState() {
+  const html = document.documentElement;
+  const table = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
+  const touch = (() => { try { return matchMedia('(hover: none) and (pointer: coarse)').matches; } catch (e) { return 'n/a'; } })();
+  return {
+    // (each try: Orion runs all files as one script, where typeof on a later file's let throws)
+    settings: (() => { try { return typeof userSettingsLoaded !== 'undefined' ? !!userSettingsLoaded : 'n/a'; } catch (e) { return 'not yet'; } })(),
+    slip: (() => { try { return typeof cnoSlipLoaded !== 'undefined' ? !!cnoSlipLoaded : 'n/a'; } catch (e) { return 'not yet'; } })(),
+    runs: cnoDiag.runs || 0,
+    layoutSetting: (() => { try { return (typeof userSettings !== 'undefined' && userSettings.layoutMode) || '?'; } catch (e) { return '?'; } })(),
+    phone: html.classList.contains('lh-mobile'),
+    phoneScreen: html.classList.contains('lh-app-on'),
+    table: table ? (table.querySelector('thead') ? 'yes' : 'no header') : 'none',
+    filterReady: !!document.querySelector('.cno-ready'),
+    hidden: `${document.hidden}/${document.visibilityState}`,
+    screen: `${window.innerWidth}x${window.innerHeight}, screen ${screen.width}x${screen.height}, touch ${touch}, dpr ${window.devicePixelRatio}`,
+    classes: Array.from(html.classList).filter(c => /^(lh|cno)-/.test(c)).join(' ')
+  };
+}
+
 function cnoDiagOnCno() { return /(^|\.)crazyninja(odds|mike)\.com$/i.test(location.hostname); }
 
 // What's wrong, as short lines (empty = all good)
@@ -112,6 +185,15 @@ function cnoDiagProblems() {
     if (!br) out.push('page bridge did not run');
   }
   if (cnoDiag.bg && !cnoDiag.bg.ok) out.push(`background: ${cnoDiag.bg.why}`);
+  // Start-up that stalled without an error (checked once the page has had time)
+  if (cnoDiagOnCno() && Date.now() - cnoDiag.started > 9000) {
+    const st = cnoDiagState();
+    if (st.settings === false) out.push("start-up: settings never loaded");
+    if ((cnoDiag.boot || []).some(b => /using defaults/.test(b)) && !(cnoDiag.boot || []).includes('settings loaded')) out.push('start-up: saved settings never arrived (running with defaults)');
+    if (!st.runs) out.push('start-up: page steps never ran');
+    if (document.querySelector('.accordionContent') && !st.filterReady && st.settings === true) out.push('start-up: filter panel never set up');
+    if (st.phone && !st.phoneScreen && st.table === 'yes' && /\/site\/tools\//i.test(location.pathname)) out.push('start-up: phone layout on, but the phone screen was never built');
+  }
   if (cnoDiag.bg && cnoDiag.bg.ok) (cnoDiag.bg.errors || []).forEach(x => out.push(`background error: ${x}`));
   cnoDiag.errors.forEach(x => out.push(`error (${x.where}, ${x.at}s): ${x.msg}`));
   return out;
@@ -131,6 +213,9 @@ function cnoDiagReport() {
     `Page: ${page} (${phone} layout)`,
     `Features: ${Object.entries(api).map(([k, v]) => `${k} ${v ? 'ok' : 'MISSING'}`).join(', ')}`,
     cnoDiagOnCno() ? `Page bridge: ${br}` : '',
+    cnoDiagOnCno() ? `State: ${Object.entries(cnoDiagState()).map(([k, v]) => `${k}=${v}`).join('; ')}` : '',
+    cnoDiagOnCno() ? `Start-up: ${(cnoDiag.boot || []).join(' > ') || 'nothing recorded'}` : '',
+    cnoDiagOnCno() ? `Files: ${cnoDiag.files.join(', ')}` : '',
     `Background: ${cnoDiag.bg ? (cnoDiag.bg.ok ? 'ok' : cnoDiag.bg.why) : 'not checked'}`,
     'Problems:'
   ].filter(Boolean);
@@ -163,6 +248,38 @@ function cnoDiagSend(text) {
   }
   return cnoDiagCopy(text).then(ok => { window.open(CNO_DIAG_FORM.url, '_blank', 'noopener'); return ok ? 'copied' : 'opened'; });
 }
+
+// ---------- start-up watchdog (CNO pages) ----------
+// If 4 seconds after load the settings were never even asked for and the page steps aren't
+// running (a browser that ran the files out of order, or stopped one partway), start them here.
+(function () {
+  if (!cnoDiagOnCno()) return;
+  setTimeout(() => {
+    try {
+      const asked = (cnoDiag.boot || []).length > 0;
+      let loaded = false;
+      try { loaded = typeof userSettingsLoaded !== 'undefined' && userSettingsLoaded; } catch (e) { /* not declared yet (Orion) */ }
+      if (!asked && !loaded && typeof refreshUserSettings === 'function') {
+        if (typeof cnoBootMark === 'function') cnoBootMark('watchdog: starting settings');
+        refreshUserSettings(() => {
+          try { if (typeof processAccordionPanes === 'function') processAccordionPanes(); if (typeof applyModernUiClass === 'function') applyModernUiClass(); } catch (e) { cnoDiag.note('watchdog', e); }
+          try { if (typeof loadAPRankings === 'function') loadAPRankings(); } catch (e) { /* ignore */ }
+          try { if (typeof runAll === 'function') runAll(); } catch (e) { cnoDiag.note('watchdog', e); }
+        });
+      }
+      // The half-second loop: if the steps haven't run in the last 2 seconds, run them from here
+      let last = cnoDiag.runs || 0;
+      setInterval(() => {
+        const now = cnoDiag.runs || 0;
+        if (now === last && !document.hidden && typeof runAll === 'function') {
+          if (!cnoDiag.watchLoop) { cnoDiag.watchLoop = true; if (typeof cnoBootMark === 'function') cnoBootMark('watchdog: running the page steps'); }
+          try { runAll(); } catch (e) { /* noted per step */ }
+        }
+        last = cnoDiag.runs || 0;
+      }, 2000);
+    } catch (e) { cnoDiag.note('watchdog', e); }
+  }, 4000);
+})();
 
 // ---------- the bar on CNO pages ----------
 let cnoDiagChanged = null;
@@ -243,6 +360,12 @@ let cnoDiagChanged = null;
     bar.append(t, go, x);
     document.body.appendChild(bar);
   }, 2000);
-  // Give the page time to settle (and the background to answer) before judging
-  setTimeout(() => { cnoDiagPingBg().then(() => { ready = true; show(); }); }, 6000);
+  // Give the page time to settle before judging; the background check runs alongside (a browser
+  // that never answers it still gets the bar)
+  setTimeout(() => {
+    ready = true;
+    show();
+    save(); // a report on every visit: Settings > Send Problem Report includes the latest one
+    cnoDiagPingBg().then(() => { show(); save(); });
+  }, 10000);
 })();

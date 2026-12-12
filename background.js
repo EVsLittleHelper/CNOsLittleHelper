@@ -215,7 +215,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     chrome.tabs.create({ url });
   };
-  if (msg && msg.type === 'cno-open-options' && sender.id === chrome.runtime.id) openPage('options.html');
+  if (msg && msg.type === 'cno-open-options' && sender.id === chrome.runtime.id) openPage('options.html' + (msg.section && /^[a-z]+$/.test(msg.section) ? `#${msg.section}` : ''));
   if (msg && msg.type === 'cno-open-transfer' && sender.id === chrome.runtime.id) openPage('transfer.html' + (msg.tab === 'share' ? '#share' : ''));
   if (msg && msg.type === 'cno-open-sharps' && sender.id === chrome.runtime.id) openPage('sharp-books.html');
   // Close a tab left stuck on CNO's sportsbook redirect page after the book's app opened (Firefox Android)
@@ -240,6 +240,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 const CNO_BG_SHARP_CONFIG_KEY = 'sharpBookConfig';
 const CNO_BG_SHARP_OFFERED_KEY = 'cno_sharp_defaults_offered'; // [set ids] defaults already offered
 const CNO_BG_SHARP_ADDED_KEY = 'cno_sharp_defaults_added';     // { at, version, sets: [...] } last batch added
+// The book sheet, read here for an extension page that couldn't read it itself (Firefox on Android
+// gave the Settings page a "NetworkError"). Only this one sheet's address.
+const CNO_BG_BOOKS_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTS09M-p05Qs9ZTzM2VtV5S7g9i9HA3Fw7XqwH_Sv7h8xYwyoixibXoCxPx46Ojxex0l76o5oAEJuWe/pub?gid=83233817&single=true&output=csv';
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.type !== 'cno-fetch-books' || sender.id !== chrome.runtime.id) return;
+  fetch(CNO_BG_BOOKS_URL, { cache: 'no-store' })
+    .then(r => { if (!r.ok) throw new Error(`the sheet answered ${r.status}`); return r.text(); })
+    .then(text => sendResponse({ ok: true, text }), (e) => sendResponse({ ok: false, error: String(e && e.message || e) }));
+  return true;
+});
+
 const CNO_BG_SHARP_DEFAULTS_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTS09M-p05Qs9ZTzM2VtV5S7g9i9HA3Fw7XqwH_Sv7h8xYwyoixibXoCxPx46Ojxex0l76o5oAEJuWe/pub?gid=1989758400&single=true&output=csv';
 
 function cnoBgCsvLine(line) {

@@ -63,6 +63,7 @@
     .setting-sub { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.8rem; color: #475569; }
     .setting-sub select { font-size: 0.8rem; padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 5px; background: #ffffff; color: #0f172a; }
     .setting-sub select:disabled { opacity: 0.5; cursor: not-allowed; }
+    .setting-sub input.setting-num { width: 58px; font-size: 0.8rem; padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 5px; background: #ffffff; color: #0f172a; }
     /* Checkboxes drawn as switches, at the right */
     input.switch {
       -webkit-appearance: none; appearance: none; flex: 0 0 36px; width: 36px; height: 20px; margin: 1px 0 0; border-radius: 999px;
@@ -323,7 +324,7 @@
       <label class="setting-item">
         <div class="setting-label">
           <span class="setting-title">Restyle results tables</span>
-          <span class="setting-desc">Narrower odds columns (liquidity under the odds), compact date and sport/league, and Devigger / Sharp FV beside Calc. Off uses CNO's normal tables.</span>
+          <span class="setting-desc">Narrower odds columns (liquidity under the odds), compact date and sport/league, and Devigger / Sharp FV beside Calc (with the new Calc popup on, Calc+ takes their place). Off uses CNO's normal tables.</span>
           <span class="setting-sub">
             <label for="mainTableDensity">Row spacing</label>
             <select id="mainTableDensity">
@@ -344,6 +345,20 @@
       </label>
       <label class="setting-item">
         <div class="setting-label">
+          <span class="setting-title">Color game dates by days out</span>
+          <span class="setting-desc">Game dates get redder for each day away: today's stay plain, tomorrow's get a faint red, and 7+ days out are the strongest red. In the results tables and on the phone's cards.</span>
+        </div>
+        <input type="checkbox" id="dateDaysColor" class="switch">
+      </label>
+      <label class="setting-item">
+        <div class="setting-label">
+          <span class="setting-title">Use the new Calc popup (desktop)</span>
+          <span class="setting-desc">Calc opens the extension's calculator: CNO and your sharps' EV and Quarter Kelly side by side, the promo box, the odds at every book (with each book's own fair value) and Copy for Discord, with a link to CNO's original calc. On Positive EV, Arbitrage, Low Hold and the promo pages. Off brings back CNO's calc and the Devigger / Sharp FV buttons next to it.</span>
+        </div>
+        <input type="checkbox" id="deskCalc" class="switch">
+      </label>
+      <label class="setting-item">
+        <div class="setting-label">
           <span class="setting-title">Odds-to-percentage in the Calc popup</span>
           <span class="setting-desc">Shows each price's win chance next to it, for exchanges (Novig, Kalshi, ProphetX).</span>
         </div>
@@ -356,6 +371,16 @@
         </div>
         <input type="checkbox" id="hideEvSlipWhenEmpty" class="switch">
       </label>
+      <div class="setting-item" style="cursor:default;">
+        <div class="setting-label">
+          <span class="setting-title">EV Bet Slip opens on</span>
+          <span class="setting-desc">Whether the slip's EV starts from CNO's fair odds or your sharp books (the CNO / Sharps switch in the slip still changes it). Sharps needs Custom sharp book devigging on; legs your sharps can't price use CNO's.</span>
+        </div>
+        <select id="slipDefaultSource" class="setting-select">
+          <option value="cno">CNO</option>
+          <option value="sharp">Sharps</option>
+        </select>
+      </div>
     </section>
     <section class="opt-section" id="game" data-title="Game odds">
       <div class="sec-title">Game odds</div>
@@ -370,7 +395,7 @@
       <label class="setting-item">
         <div class="setting-label">
           <span class="setting-title">Hide unwanted books</span>
-          <span class="setting-desc">Removes the columns for books you've unchecked.</span>
+          <span class="setting-desc">Removes the columns for books you've unchecked. This only hides them from view: fair values and EV% are worked out exactly as before, with every book (the Avg column is the one exception: it leaves hidden books out).</span>
         </div>
         <button type="button" id="specifyShownBooks" class="setting-button">Specify Shown Books</button>
         <input type="checkbox" id="hideUnwantedGameBooks" class="switch">
@@ -444,6 +469,19 @@
         </div>
         <button type="button" id="setupSharpBooks" class="setting-button">Set Up Sharp Books</button>
         <input type="checkbox" id="customSharpDevig" class="switch">
+      </label>
+      <label class="setting-item">
+        <div class="setting-label">
+          <span class="setting-title">Power method for heavy favorites</span>
+          <span class="setting-desc">For favorites, blends worst-case into power: none until the worst-case fair odds pass the start point, all power by the end point. Underdogs, one-way lines and lines with fewer two-sided books than your Min Books aren't changed. Fades out on high-vig lines (full up to 5% vig, none above 8%). Used in the EV Bet Slip, the phone bet sheet, your sharp books' fair values and a checkbox on CNO's devigger; CNO's tables are unchanged. Adjusted fair values show a small "PWR" tag.</span>
+          <span class="setting-sub">
+            <label for="pwrFavStart">Start at</label>
+            <input type="text" id="pwrFavStart" class="setting-num" inputmode="numeric" placeholder="-250">
+            <label for="pwrFavEnd">Full power at</label>
+            <input type="text" id="pwrFavEnd" class="setting-num" inputmode="numeric" placeholder="-400">
+          </span>
+        </div>
+        <input type="checkbox" id="pwrFavOn" class="switch">
       </label>
     </section>
     <section class="opt-section" id="layout" data-title="Phone layout">

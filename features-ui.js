@@ -1,3 +1,5 @@
+// Problem report: this file started (diag.js lists the order the browser ran the files in)
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('features-ui'); } catch (e) { /* ignore */ }
 // ====================================================
 // MAIN TABLE CONVERSION & GAME HEADER TOOLTIPS
 // ====================================================
@@ -43,7 +45,7 @@ function annotateGameHeaderTooltips() {
   const table = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
   if (!table) return;
 
-  const headerCells = table.querySelectorAll('thead th');
+  const headerCells = cnoHeadThs(table);
   headerCells.forEach(th => {
     if (th.dataset.hasHeaderTooltip) return;
 
@@ -95,11 +97,12 @@ function getOwnText(el) {
 // the Date cell of the row the popup is for
 function cnoCalcPopupDate(popupDate) {
   if (/\d{1,2}:\d{2}/.test(popupDate || '')) return popupDate;
-  const btn = typeof cnoLastCalcBtn !== 'undefined' && cnoLastCalcBtn && cnoLastCalcBtn.isConnected ? cnoLastCalcBtn : null;
+  let btn = null; // cnoLastCalcBtn is declared in filter-ui.js (try: Orion throws on typeof before that)
+  try { btn = typeof cnoLastCalcBtn !== 'undefined' && cnoLastCalcBtn && cnoLastCalcBtn.isConnected ? cnoLastCalcBtn : null; } catch (e) { /* not yet */ }
   const row = btn && btn.closest('tr');
   const table = btn && btn.closest('table');
   if (!row || !table) return '';
-  const i = Array.from(table.querySelectorAll('thead th')).findIndex(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase() === 'date');
+  const i = Array.from(cnoHeadThs(table)).findIndex(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase() === 'date');
   const cell = i >= 0 ? row.children[i] : null;
   if (!cell) return '';
   const dt = cell.querySelector('datetime');
@@ -475,13 +478,16 @@ function cnoGamePageLeague() {
   return el ? el.textContent.trim() : '';
 }
 
-function setupGameRightClickDevigger() {
-  if (!window.location.pathname.toLowerCase().includes('game.aspx')) return;
-
+// Any click closes the right-click menu (added once: setupGameRightClickDevigger runs every pass)
+if (window.location.pathname.toLowerCase().includes('game.aspx')) {
   document.addEventListener('click', () => {
     const existingMenu = document.getElementById('cno-context-menu');
     if (existingMenu) existingMenu.remove();
   });
+}
+
+function setupGameRightClickDevigger() {
+  if (!window.location.pathname.toLowerCase().includes('game.aspx')) return;
 
   const targetTable = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
   if (!targetTable || targetTable.dataset.hasRightClick) return;
@@ -500,7 +506,7 @@ function setupGameRightClickDevigger() {
 
     // Not on the Fair Odds column itself (there's nothing to devig against)
     if (!row.classList.contains('footable-row-detail')) {
-      const th = targetTable.querySelectorAll('thead th')[targetCell.cellIndex];
+      const th = cnoHeadThs(targetTable)[targetCell.cellIndex];
       if (th && th.textContent.replace(/\s+/g, ' ').trim().toLowerCase() === 'fair odds') return;
     } else {
       const detailItem = e.target.closest('.footable-row-detail-inner > div');
@@ -782,7 +788,7 @@ function processNoticeDismiss() {
   }
 
   // content.css hides the notice until this flag is set, so a dismissed notice never flashes on load.
-  label.dataset.cnoNoticeChecked = 'true';
+  if (label.dataset.cnoNoticeChecked !== 'true') label.dataset.cnoNoticeChecked = 'true';
 
   const text = getNoticeText(label);
   if (!text) {
@@ -963,7 +969,7 @@ function processGameBookColumns() {
   if (!cnoGameBooks) return;
 
   const hiddenCodes = new Set(cnoGameBooks.filter(b => !isBookShown(b, cnoGameBookVisibility)).map(b => b.shortCode));
-  const ths = Array.from(table.querySelectorAll('thead th'));
+  const ths = Array.from(cnoHeadThs(table));
   const rows = Array.from(table.querySelectorAll('tbody tr:not(.footable-row-detail)'));
 
   ths.forEach((th, idx) => {
@@ -1001,7 +1007,7 @@ function getGameTable() {
 }
 
 function getGameColumns(table) {
-  const ths = Array.from(table.querySelectorAll('thead th'));
+  const ths = Array.from(cnoHeadThs(table));
   const cols = { betName: -1, best: -1, fair: -1, books: [] };
   ths.forEach((th, i) => {
     if (th.classList.contains('cno-ev-col') || th.classList.contains('cno-avg-col')) return; // the extension's own columns
@@ -1140,7 +1146,7 @@ function processGameAvgColumn() {
   ensureGameBookData();
   const cols = getGameColumns(table);
   const anchorIdx = cols.best !== -1 ? cols.best : cols.fair;
-  const headerRow = cols.betName !== -1 ? table.querySelectorAll('thead th')[cols.betName].parentNode : null;
+  const headerRow = cols.betName !== -1 ? cnoHeadThs(table)[cols.betName].parentNode : null;
   if (!headerRow || anchorIdx === -1) return;
   let th = headerRow.querySelector('th.cno-avg-col');
   if (!th) {
@@ -1172,7 +1178,7 @@ function processGameAvgColumn() {
 function cnoUpdateGameEvColumn(table, cols, book) {
   const code = cnoGameColFilter ? cnoGameColFilter.code : '';
   const anchorIdx = cols.fair !== -1 ? cols.fair : (cols.best !== -1 ? cols.best : cols.betName);
-  const headerRow = cols.betName !== -1 ? table.querySelectorAll('thead th')[cols.betName].parentNode : null;
+  const headerRow = cols.betName !== -1 ? cnoHeadThs(table)[cols.betName].parentNode : null;
   if (!headerRow || anchorIdx === -1) return;
   let th = headerRow.querySelector('th.cno-ev-col');
   if (!th) {
@@ -1295,7 +1301,7 @@ function processGameColFilter() {
   const thead = table.querySelector('thead');
   if (!thead) return;
   const cell = banner.querySelector('.cno-game-filter-cell');
-  const count = Math.max(1, table.querySelectorAll('thead th').length);
+  const count = Math.max(1, cnoHeadThs(table).length);
   if (String(cell.colSpan) !== String(count)) cell.colSpan = count;
   if (banner.parentNode !== thead || thead.firstElementChild !== banner) thead.insertBefore(banner, thead.firstChild);
 }
@@ -1922,7 +1928,7 @@ function processGameTableModern() {
   ensureGameTableToolbar(table);
 
   const cols = getGameColumns(table);
-  const ths = Array.from(table.querySelectorAll('thead th'));
+  const ths = Array.from(cnoHeadThs(table));
   const rows = getGameDataRows(table);
 
   // Column roles
@@ -2212,4 +2218,132 @@ function balanceNarrowColumns(table, cols) {
     });
     if (!changed) break;
   }
+}
+
+// Problem report: this file ran to the end
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('features-ui end'); } catch (e) { /* ignore */ }
+
+
+// ====================================================
+// RESULTS TABLES: GAME DATES REDDER FOR EACH DAY OUT ("Color game dates by days out")
+// Same scale as the phone cards: today plain, tomorrow a faint red, 7+ days the strongest (bold).
+// ====================================================
+function processDateDaysColor() {
+  const on = !(typeof userSettings !== 'undefined' && userSettings.dateDaysColor === false);
+  const strip = (td) => { if (/\bcno-days-\d\b/.test(td.className)) td.className = td.className.replace(/\s*\bcno-days-\d\b/g, ''); }; // only when there's one to take off (no needless rewrites every pass)
+  if (!on) { document.querySelectorAll('td[class*="cno-days-"]').forEach(strip); return; }
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const today = start(new Date());
+  document.querySelectorAll('table tr:not(.footable-row-detail) > td datetime[utc]').forEach(dt => {
+    const td = dt.closest('td');
+    if (!td || td.closest('#lh-app')) return;
+    const d = new Date(`${dt.getAttribute('utc')} UTC`);
+    if (isNaN(d)) return;
+    const n = Math.round((start(d) - today) / 86400000);
+    const want = n > 0 ? `cno-days-${Math.min(7, n)}` : '';
+    if (want && td.classList.contains(want)) return;
+    strip(td);
+    if (want) td.classList.add(want);
+  });
+}
+
+
+// ====================================================
+// CNO'S DEVIGGER PAGE: "Use power for favorites" (setting: Power method for heavy favorites)
+// Checked: each plain leg in Leg Odds (e.g. -620/+450) whose favorite side is past the start
+// point is replaced by its power-adjusted fair odds (one no-vig price). Unchecked: the legs come
+// back as they were. Press Calculate after. Lines with high vig fade out (none from 8%).
+// ====================================================
+const CNO_DV_PWR_KEY = 'cno_dv_pwr'; // sessionStorage: { on, original, changed } (kept through Calculate)
+function cnoDvPwrState() { try { return JSON.parse(sessionStorage.getItem(CNO_DV_PWR_KEY) || 'null') || {}; } catch (e) { return {}; } }
+function cnoDvPwrSave(st) { try { sessionStorage.setItem(CNO_DV_PWR_KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } }
+// Split on commas that aren't inside brackets (AVG(...) holds commas)
+function cnoDvSplitLegs(text) {
+  const out = []; let depth = 0, cur = '';
+  for (const ch of text) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === ',' && !depth) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+function cnoDvPowerLegs(value) {
+  const cut = value.indexOf('//');
+  const legsPart = cut === -1 ? value : value.slice(0, cut);
+  const comment = cut === -1 ? '' : value.slice(cut);
+  const notes = [];
+  const legs = cnoDvSplitLegs(legsPart).map((raw, i) => {
+    const t = raw.trim();
+    if (!/^[+-]?\d+(\.\d+)?(\/[+-]?\d+(\.\d+)?){1,2}$/.test(t)) return raw;
+    const probs = t.split('/').map(cnoAmericanToProb);
+    if (probs.some(p => !(p > 0 && p < 1))) return raw;
+    const vig = probs.reduce((a, b) => a + b, 0) - 1;
+    const wc = cnoDevigLocal(probs, 'worstcase')[0];
+    const pw = cnoDevigLocal(probs, 'power')[0];
+    const share = cnoPwrShare(wc, vig > 0 ? vig : 0);
+    const b = cnoPwrBlend(wc, pw, vig);
+    if (!b || !(b.share > 0)) {
+      if (share && share.oddsW > 0 && share.vigW === 0) notes.push(`leg ${i + 1}: vig ${(vig * 100).toFixed(1)}%, too high`);
+      return raw;
+    }
+    notes.push(`leg ${i + 1} (${Math.round(b.share * 100)}% power)`);
+    return raw.replace(t, cnoExactAmerican(b.p).replace(/\.00$/, ''));
+  });
+  return { value: legs.join(',') + (comment ? (legs.length && !/\s$/.test(legs[legs.length - 1]) ? ' ' : '') + comment : ''), notes };
+}
+function processDeviggerPowerBox() {
+  if (!/crazyninjamike\.com$/i.test(location.hostname) || !/sportsbook_devigger\.aspx$/i.test(location.pathname)) return;
+  const input = document.getElementById('TextBoxLegOdds');
+  if (!input) return;
+  let box = document.getElementById('cno-dv-pwr');
+  if (!cnoPwrSettings().on) { if (box) box.remove(); return; }
+  if (box) return;
+  box = document.createElement('div');
+  box.id = 'cno-dv-pwr';
+  box.style.cssText = 'margin:6px 0 4px; font-size:13px; display:flex; align-items:center; gap:7px; flex-wrap:wrap;';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.id = 'cno-dv-pwr-cb';
+  const lbl = document.createElement('label');
+  lbl.htmlFor = cb.id;
+  lbl.textContent = 'Use power for favorites';
+  const link = document.createElement('a');
+  link.href = '#';
+  link.textContent = 'settings';
+  link.style.cssText = 'font-size:12px;';
+  link.title = "CNO's Little Helper: where the power blend starts and ends";
+  link.addEventListener('click', (e) => {
+    e.preventDefault();
+    try { chrome.runtime.sendMessage({ type: 'cno-open-options', section: 'devig' }); } catch (err) { /* ignore */ }
+  });
+  const note = document.createElement('div');
+  note.style.cssText = 'flex-basis:100%; font-size:12px; color:#64748b;';
+  box.append(cb, lbl, link, note);
+  input.insertAdjacentElement('afterend', box);
+
+  const st = cnoDvPwrState();
+  cb.checked = !!st.on;
+  if (st.on) note.textContent = st.changed ? `${st.changed} Unchecking restores the original legs.` : 'No legs qualify.';
+  cb.addEventListener('change', () => {
+    if (cb.checked) {
+      const original = input.value;
+      const r = cnoDvPowerLegs(original);
+      const changedNotes = r.notes.filter(n => /power\)$/.test(n));
+      input.value = r.value;
+      const txt = changedNotes.length
+        ? `${changedNotes.length} leg${changedNotes.length === 1 ? '' : 's'} changed: ${changedNotes.join(', ')}. Press Calculate.`
+        : 'No legs qualify (none past your start point, or the vig is too high).';
+      const skipped = r.notes.filter(n => /too high$/.test(n));
+      note.textContent = txt + (skipped.length ? ` Not changed: ${skipped.join(', ')}.` : '');
+      cnoDvPwrSave({ on: true, original, applied: r.value, changed: changedNotes.length ? `${changedNotes.length} leg${changedNotes.length === 1 ? '' : 's'} power-adjusted.` : '' });
+    } else {
+      const prev = cnoDvPwrState();
+      if (prev.original !== undefined && input.value === prev.applied) {
+        input.value = prev.original;
+        note.textContent = 'Original legs restored. Press Calculate.';
+      } else note.textContent = 'Leg Odds was edited since, so it was left as it is.';
+      cnoDvPwrSave({ on: false });
+    }
+  });
 }

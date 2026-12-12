@@ -1,15 +1,10 @@
-/* Seamless Filter Loading Mask - Mask filter panels across accordion, markets, and games pages until restyled */
-#ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > div:first-of-type .accordionContent:not(.cno-ready),
-#ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > div:nth-child(3) .accordionContent:not(.cno-ready),
-#cno-markets-filter-wrapper:not(.cno-ready),
-#cno-games-filter-wrapper:not(.cno-ready) {
-  opacity: 0 !important;
-  visibility: hidden !important;
-  pointer-events: none !important;
-}
+/* The filter panels and CNO's notice are hidden while the extension sets them up by a <style> the
+   scripts add (config.js), not here: a browser that loads this stylesheet but can't run the
+   scripts (seen on iPhone) was left with a blank filter. */
 
 #ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > div:first-of-type .accordionContent.cno-ready,
 #ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > div:nth-child(3) .accordionContent.cno-ready,
+#ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > .accordionContent:nth-child(3).cno-ready,
 #cno-markets-filter-wrapper.cno-ready,
 #cno-games-filter-wrapper.cno-ready {
   opacity: 1 !important;
@@ -18,10 +13,6 @@
   transition: opacity 0.12s ease-in;
 }
 
-/* Hide the CrazyNinjaMike notice until the extension has checked whether it was dismissed (prevents a flash on load) */
-#ContentPlaceHolderMain_ContentPlaceHolderRight_LabelRedMessage:not([data-cno-notice-checked]) {
-  display: none !important;
-}
 
 /* Optional hiding of the Share Link / Readme accordion panes (toggled from the options page) */
 .cno-hide-pane {
@@ -139,7 +130,7 @@ tr:not(.footable-row-detail) > td:hover > .cno-hover-tray {
 /* ====================================================
    MODERN CALC BUTTON (only when Modernized Filter Panel UI is on)
    ==================================================== */
-html.cno-modern-ui #ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 input[type="button"][value="Calc"] {
+html.cno-modern-ui #ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 input[type="button"][value^="Calc"] {
   -webkit-appearance: none;
   appearance: none;
   background-color: #0284c7;
@@ -155,13 +146,13 @@ html.cno-modern-ui #ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 inp
   transition: background-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
 }
 
-html.cno-modern-ui #ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 input[type="button"][value="Calc"]:hover {
+html.cno-modern-ui #ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 input[type="button"][value^="Calc"]:hover {
   background-color: #0369a1;
   transform: translateY(-1px);
   box-shadow: 0 3px 6px rgba(2, 132, 199, 0.3);
 }
 
-html.cno-modern-ui #ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 input[type="button"][value="Calc"]:active {
+html.cno-modern-ui #ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 input[type="button"][value^="Calc"]:active {
   transform: translateY(0);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
@@ -1368,6 +1359,9 @@ html.lh-mobile #lh-ev-cards {
 .lh-card-add:active { background: #e0f2fe; }
 .lh-cards-empty { padding: 24px 8px; text-align: center; color: #64748b; font-size: 0.9rem; }
 
+/* Phone sheets size from --lh-vh (the visible screen height, set by mobile.js) rather than vh:
+   on iPhone, vh includes the area behind the browser's toolbars, so a 92vh sheet pushed its own
+   top off the screen. Without --lh-vh (desktop) these are the same as before. */
 /* Actions sheet (slides up from the bottom) */
 .lh-sheet-wrap {
   position: fixed; inset: 0; z-index: 1000004; background: rgba(15, 23, 42, 0); transition: background 0.18s;
@@ -1376,7 +1370,7 @@ html.lh-mobile #lh-ev-cards {
 }
 .lh-sheet-wrap.lh-open { background: rgba(15, 23, 42, 0.45); }
 .lh-sheet {
-  box-sizing: border-box; width: 100%; max-width: 560px; max-height: 85vh; overflow-y: auto; background: #fff;
+  box-sizing: border-box; width: 100%; max-width: 560px; max-height: calc(var(--lh-vh, 100vh) * 0.85); overflow-y: auto; background: #fff;
   border-radius: 16px 16px 0 0; padding: 6px 14px calc(14px + env(safe-area-inset-bottom));
   transform: translateY(100%); transition: transform 0.18s ease-out; box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.18);
 }
@@ -1422,7 +1416,7 @@ html.lh-mobile #lh-filter-chips {
 .lh-chip-count { background: #fff; color: #0284c7; border-radius: 9px; padding: 0 6px; font-size: 0.72rem; line-height: 1.4; }
 
 .lh-filters-wrap { z-index: 999990; } /* under the Save / Saved / market search popups */
-.lh-fsheet { display: flex; flex-direction: column; max-height: 92vh; padding: 0; overflow: hidden; }
+.lh-fsheet { display: flex; flex-direction: column; max-height: calc(var(--lh-vh, 100vh) * 0.92); padding: 0; overflow: hidden; }
 .lh-fsheet-top { padding: 6px 14px 8px; border-bottom: 1px solid #e2e8f0; }
 .lh-fsheet-head { display: flex; align-items: center; gap: 6px; }
 .lh-fsheet-title { font-weight: 800; font-size: 1.05rem; color: #0f172a; flex: 1 1 auto; }
@@ -1455,6 +1449,7 @@ html.lh-mobile #lh-filter-chips {
 .lh-in-btn { flex: 0 0 auto; width: 42px; height: auto; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; color: #0284c7; }
 .lh-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .lh-pair.lh-pair-wide { grid-template-columns: 1.6fr 1fr; }
+.lh-pair.lh-pair-event { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
 .lh-check { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 0.9rem; color: #0f172a; cursor: pointer; }
 .lh-check input { width: 20px; height: 20px; accent-color: #0284c7; margin: 0; flex: 0 0 auto; }
 .lh-seg { display: flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
@@ -1507,7 +1502,7 @@ html.lh-mobile .cno-slip-ttl-book { max-width: 130px; }
 html.lh-mobile .cno-slip-quick-clear { display: none !important; }
 html.lh-mobile .cno-slip-qr { display: none !important; }
 html.lh-mobile .cno-slip-box.cno-open .cno-slip-body-in {
-  overflow-y: auto; overscroll-behavior: contain; max-height: calc(85vh - 52px); padding: 4px 12px 14px; font-size: 13px;
+  overflow-y: auto; overscroll-behavior: contain; max-height: calc(var(--lh-vh, 100vh) * 0.85 - 52px); padding: 4px 12px 14px; font-size: 13px;
 }
 /* Keep the phone layout's text at the sizes set here (phones can enlarge text on wide pages) */
 html.lh-mobile #cno-slip-dock, html.lh-mobile #lh-ev-cards, html.lh-mobile #lh-filter-chips, .lh-sheet-wrap {
@@ -1644,7 +1639,7 @@ html.lh-mobile #lh-topbar {
 html.lh-mobile .cno-sharp-popup,
 html.lh-mobile .cno-injury-popup {
   position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important;
-  width: auto !important; max-width: none !important; max-height: 80vh; overflow-y: auto; overscroll-behavior: contain;
+  width: auto !important; max-width: none !important; max-height: calc(var(--lh-vh, 100vh) * 0.80); overflow-y: auto; overscroll-behavior: contain;
   box-sizing: border-box; border-radius: 16px 16px 0 0 !important; padding-bottom: calc(12px + env(safe-area-inset-bottom)) !important;
   box-shadow: 0 -8px 28px rgba(15, 23, 42, 0.25) !important; z-index: 1000005 !important;
   -webkit-text-size-adjust: none; -moz-text-size-adjust: none; text-size-adjust: none;
@@ -1655,7 +1650,7 @@ html.lh-mobile .cno-injury-popup {
    ==================================================== */
 html.lh-mobile #ContentPlaceHolderMain_ContentPlaceHolderRight_PanelPopupCalc {
   position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important;
-  width: auto !important; max-width: none !important; max-height: calc(100vh - 60px); overflow-y: auto; overscroll-behavior: contain;
+  width: auto !important; max-width: none !important; max-height: calc(var(--lh-vh, 100vh) - 60px); overflow-y: auto; overscroll-behavior: contain;
   z-index: 1000003 !important;
   box-sizing: border-box; margin: 0 !important; padding: 6px 14px calc(12px + env(safe-area-inset-bottom)) !important;
   background: #fff !important; border: none !important; border-radius: 16px 16px 0 0 !important;
@@ -1867,6 +1862,14 @@ html.lh-booting::after {
 .lh-card-event { font-weight: 700; }
 .lh-card-when { font-size: 0.72rem; }
 .lh-card-when.lh-not-today { color: #a8969a; }
+/* Redder for each day out (tomorrow = the faint tint above, 7+ days = strongest) */
+.lh-card-when.lh-days-1 { color: #a8969a; }
+.lh-card-when.lh-days-2 { color: #af8486; }
+.lh-card-when.lh-days-3 { color: #b77272; }
+.lh-card-when.lh-days-4 { color: #be605e; }
+.lh-card-when.lh-days-5 { color: #c54e4a; }
+.lh-card-when.lh-days-6 { color: #cd3c36; }
+.lh-card-when.lh-days-7 { color: #d42a22; }
 .lh-card-price { font-size: 1.02rem; display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
 .lh-card-nbooks {
   display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 3px; box-sizing: border-box;
@@ -1948,7 +1951,7 @@ a.lh-bet-event { color: #0369a1 !important; font-weight: 700; text-decoration: n
 @container (min-width: 140px) { .cno-fbc-long { display: inline; } .cno-fbc-mid { display: none; } }
 
 /* Phone: picking a sportsbook / league / sport from its chip */
-#lh-chipmenu.lh-chippicker { max-height: 60vh; overflow-y: auto; min-width: 210px; }
+#lh-chipmenu.lh-chippicker { max-height: calc(var(--lh-vh, 100vh) * 0.60); overflow-y: auto; min-width: 210px; }
 .lh-chipmenu-head { padding: 8px 14px 4px; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #94a3b8; }
 .lh-chipmenu-btn.lh-on { color: #0369a1; background: #f0f9ff; }
 .lh-chipmenu-btn.lh-on::after { content: " ✓"; }
@@ -2070,11 +2073,11 @@ a.lh-card.lh-game-card { display: block; text-decoration: none; color: inherit; 
 .lh-gline-evp.lh-pos-text { color: #047857; }
 .lh-gline-sharp td { color: #0369a1; }
 .lh-gline-note { font-size: 0.72rem; color: #64748b; margin-top: 8px; }
-.lh-game-picker { max-height: 60vh; display: flex; flex-direction: column; }
+.lh-game-picker { max-height: calc(var(--lh-vh, 100vh) * 0.60); display: flex; flex-direction: column; }
 .lh-game-picker .lh-picker-list { overflow-y: auto; }
 .lh-picker-search { margin: 4px 6px 6px; width: auto; }
 /* Landscape: the full table */
-.lh-gtable-wrap { overflow: auto; max-height: calc(100vh - 110px); border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.lh-gtable-wrap { overflow: auto; max-height: calc(var(--lh-vh, 100vh) - 110px); border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
 .lh-gtable { border-collapse: separate; border-spacing: 0; font-size: 0.8rem; white-space: nowrap; }
 .lh-gtable th, .lh-gtable td { padding: 5px 7px; text-align: right; border-bottom: 1px solid #f1f5f9; }
 .lh-gtable thead th { position: sticky; top: 0; z-index: 2; background: #f8fafc; color: #475569; font-size: 0.72rem; }
@@ -2244,3 +2247,205 @@ html.lh-game-land .lh-land-refresh { color: #0369a1; margin-left: auto; }
 /* Game Odds phone cards with the Avg column (Settings > Game odds) */
 .lh-gline-grid.lh-gline-grid-avg { grid-template-columns: minmax(0, 1fr) auto auto auto auto; }
 .lh-gline-avg { color: #94a3b8; }
+
+/* Bets from a game already in the EV Bet Slip (not the slip's own bets): gray text, an SGP tag */
+.cno-sgp-tag { display: inline-block; margin-left: 6px; padding: 0 4px; border: 1px solid #cbd5e1; border-radius: 4px; color: #64748b; font-size: 0.68rem; font-weight: 600; line-height: 1.35; vertical-align: 1px; white-space: nowrap; }
+#ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 tr.cno-slip-samegame > td,
+#ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1 tr.cno-slip-samegame > td :not(.cno-slip-add):not(.cno-slip-add *):not(.cno-sgp-tag):not(svg):not(svg *):not(input):not(button) { color: #94a3b8 !important; }
+.lh-card.lh-card-samegame .lh-card-ev,
+.lh-card.lh-card-samegame .lh-card-name,
+.lh-card.lh-card-samegame .lh-card-sub,
+.lh-card.lh-card-samegame .lh-card-event,
+.lh-card.lh-card-samegame .lh-card-price { color: #94a3b8 !important; }
+.lh-card-sgp { margin-left: 6px; }
+.lh-gline.lh-gline-samegame .lh-gline-name, .lh-gline.lh-gline-samegame .lh-gline-fair, .lh-gline.lh-gline-samegame .lh-gline-best { color: #94a3b8 !important; }
+
+/* Phone layout: Apply (saved) filters as a sheet along the bottom of the screen */
+html.lh-mobile #cno-apply-filter-modal.cno-sf-sheet { align-items: flex-end !important; }
+html.lh-mobile #cno-apply-filter-modal.cno-sf-sheet > div {
+  width: 100% !important; max-width: 560px !important; max-height: calc(var(--lh-vh, 100vh) * 0.85) !important;
+  border-radius: 16px 16px 0 0 !important; border: none !important; padding-bottom: env(safe-area-inset-bottom);
+}
+html.lh-mobile #cno-apply-filter-modal.cno-sf-sheet > div::before {
+  content: ''; display: block; width: 40px; height: 4px; border-radius: 2px; background: #cbd5e1; margin: 6px auto 0; flex: 0 0 auto;
+}
+html.lh-mobile #cno-apply-filter-modal.cno-sf-sheet .cno-sf-results { max-height: none !important; min-height: 0 !important; }
+html.lh-mobile #cno-apply-filter-modal.cno-sf-sheet .cno-sf-results > * { min-height: 40px; }
+
+/* iPhone: CNO's stuck "Object moved" page (a sportsbook link) turned into a big button */
+.cno-ios-stuck { min-height: 80vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.cno-ios-stuck-btn { display: inline-block; background: #0284c7; color: #fff !important; text-decoration: none; font-weight: 700; font-size: 1.15rem; padding: 16px 28px; border-radius: 12px; }
+.cno-ios-stuck-sub { color: #64748b; font-size: 0.9rem; text-align: center; }
+
+/* Results tables: game dates redder for each day out (setting: Color game dates by days out) */
+td.cno-days-1, td.cno-days-1 * { color: #a8969a !important; }
+td.cno-days-2, td.cno-days-2 * { color: #af8486 !important; }
+td.cno-days-3, td.cno-days-3 * { color: #b77272 !important; }
+td.cno-days-4, td.cno-days-4 * { color: #be605e !important; }
+td.cno-days-5, td.cno-days-5 * { color: #c54e4a !important; }
+td.cno-days-6, td.cno-days-6 * { color: #cd3c36 !important; }
+td.cno-days-7, td.cno-days-7 * { color: #d42a22 !important; }
+
+/* Power for heavy favorites: the quiet "PWR 60%" tag (details on hover / tap) */
+.cno-pwr-tag { cursor: help; margin-right: 4px; }
+.lh-pwr-tag { margin-left: 6px; margin-right: 0; vertical-align: 1px; }
+.cno-sharp-sub.cno-pwr-tag { color: #94a3b8; font-size: 10px; margin: 0; }
+#lh-toast > span { white-space: pre-line; }
+
+/* Odds at every book: each book's own fair value (FV column) */
+.cno-mkt-table .cno-mkt-fvcol { color: #64748b; border-left: 1px solid #e2e8f0; padding-left: 6px; }
+
+/* % box next to the odds (books priced in %), and the % in the odds-at-every-book table */
+.lh-odds-pct-row { display: flex; align-items: center; gap: 4px; }
+.lh-odds-pct-row .lh-in { min-width: 0; flex: 1 1 auto; }
+.lh-odds-pct-row .lh-pct-in { flex: 0 0 64px; width: 64px; }
+.lh-pct-sign { font-size: 0.8rem; color: #64748b; font-weight: 700; }
+.cno-mkt-pct { font-size: 0.68rem; color: #94a3b8; font-weight: 600; white-space: nowrap; }
+
+/* The sheet's QK column and the sharps' Devigger link: desktop calc popup only */
+.lh-evcmp-qk, .lh-sharps-devig { display: none; }
+
+/* ====================================================
+   DESKTOP CALC POPUP (mobile-hedge.js): the phone's calc sheet in a laptop layout
+   ==================================================== */
+html.lh-desk-calc-on .cno-fv-pop { display: none !important; }
+html.lh-desk-calc-open [id$="PanelPopupCalc"], html.lh-desk-calc-open .modalBackground { opacity: 0 !important; pointer-events: none !important; }
+html.lh-desk-calc-open [id$="PanelPopupCalc"] * { pointer-events: none !important; }
+.lh-sheet-wrap.lh-desk-calc { align-items: center; justify-content: center; }
+.lh-desk-calc .lh-sheet { width: 900px; max-width: calc(100vw - 40px); max-height: calc(100vh - 48px); border-radius: 14px; padding: 0;
+  display: flex; flex-direction: column; overflow: hidden; transform: translateY(14px); opacity: 0; transition: transform 0.16s ease-out, opacity 0.16s; }
+.lh-desk-calc.lh-open .lh-sheet { transform: none; opacity: 1; }
+.lh-desk-calc .lh-sheet-grab { display: none; }
+.lh-desk-calc .lh-sheet-top { position: relative; padding: 14px 52px 12px 18px; border-bottom: 1px solid #e2e8f0; }
+.lh-desk-calc .lh-sheet-name { font-size: 1.1rem; }
+.lh-desk-close { position: absolute; top: 10px; right: 12px; border: 0; background: none; font-size: 1.15rem; color: #64748b; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+.lh-desk-close:hover { background: #f1f5f9; color: #0f172a; }
+.lh-desk-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); min-height: 0; flex: 1 1 auto; }
+.lh-desk-left, .lh-desk-right { padding: 12px 18px 16px; overflow-y: auto; min-height: 0; }
+.lh-desk-left { border-right: 1px solid #e2e8f0; }
+.lh-desk-right .lh-bet-mkt { margin-top: 0; }
+.lh-desk-empty { color: #94a3b8; font-size: 0.85rem; padding: 20px 0; }
+.lh-desk-orig { display: block; margin-top: 14px; border: 0; background: none; padding: 0; color: #0369a1; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+.lh-desk-orig:hover { text-decoration: underline; }
+.lh-desk-calc .lh-sheet-btn { cursor: pointer; }
+.lh-desk-calc .lh-sheet-btn:hover { background: #f8fafc; }
+.lh-desk-calc .lh-sheet-primary:hover { background: #0369a1; }
+/* EV and Quarter Kelly up front: CNO and your sharps as two big tiles */
+.lh-desk-calc .lh-evcmp { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; border: 0; background: none; overflow: visible; margin-top: 12px; }
+.lh-desk-calc .lh-evcmp-head { display: none; }
+.lh-desk-calc .lh-evcmp-row { grid-template-columns: auto auto 1fr; grid-template-areas: "who who who" "ev qk ." "fair fair fair";
+  align-items: end; column-gap: 16px; row-gap: 2px; border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 12px; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-who { grid-area: who; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-num:nth-child(2) { grid-area: fair; text-align: left; font-size: 0.78rem; font-weight: 600; color: #64748b; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-num:nth-child(2)::before { content: 'FV '; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-ev { grid-area: ev; text-align: left; font-size: 1.55rem; line-height: 1.15; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-qk { grid-area: qk; display: block; text-align: left; font-size: 1.25rem; line-height: 1.15; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-ev::after, .lh-desk-calc .lh-evcmp-row > .lh-evcmp-qk::after { display: block; font-size: 0.66rem; font-weight: 600; color: #64748b; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-ev::after { content: 'EV'; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-qk::after { content: attr(data-label); }
+.lh-desk-calc .lh-sharps-devig { display: inline-block; margin-top: 3px; font-size: 0.74rem; font-weight: 600; color: #0369a1; text-decoration: none; }
+.lh-desk-calc .lh-sharps-devig:hover { text-decoration: underline; }
+/* The Quarter Kelly tile is now on the tiles above (the bet size stays) */
+.lh-desk-calc .lh-bet-sheet:not(.lh-hedge-sheet) .lh-bet-tiles .lh-bet-tile:first-child { display: none; }
+.lh-desk-calc .lh-bet-sheet:not(.lh-hedge-sheet) .lh-bet-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* Desktop calc popup: Team Injuries, the QR and the Sharp FV popup open in front of it */
+html.lh-desk-calc-open .cno-injury-popup, html.lh-desk-calc-open .cno-sharp-popup,
+html.lh-desk-calc-open #cno-qr-overlay, html.lh-desk-calc-open .cno-qr-overlay { z-index: 1000020 !important; }
+/* Bet size tile: swap between CNO and your sharps */
+.lh-bet-tile { position: relative; }
+.lh-size-swap { position: absolute; top: 4px; right: 4px; border: 1px solid #cbd5e1; background: #fff; color: #0369a1; border-radius: 6px; font-size: 0.72rem; line-height: 1; padding: 3px 5px; cursor: pointer; }
+.lh-size-swap:hover { background: #e0f2fe; }
+html.lh-desk-calc-open .cno-injury-popup { position: fixed !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%); max-height: 80vh; overflow-y: auto; }
+
+/* Wager boxes: shaded, the ones you're most likely to change */
+.lh-in.lh-in-wager { background: #fffbeb; border-color: #f59e0b; }
+.lh-in.lh-in-wager:focus { background: #fff; }
+/* Desktop calc popup: your sharps' tile plain like CNO's (the phone tints that row to tell it apart) */
+.lh-desk-calc .lh-evcmp-row.lh-evcmp-sharp { background: #fff; }
+/* Bet size as big as EV and Kelly */
+.lh-desk-calc .lh-bet-sheet:not(.lh-hedge-sheet) .lh-bet-tiles { grid-template-columns: minmax(0, 1fr); }
+.lh-desk-calc .lh-bet-sheet:not(.lh-hedge-sheet) .lh-bet-tile { padding: 9px 12px; border-radius: 10px; }
+.lh-desk-calc .lh-bet-sheet:not(.lh-hedge-sheet) .lh-bet-tile-label { font-size: 0.74rem; }
+.lh-desk-calc .lh-bet-sheet:not(.lh-hedge-sheet) .lh-bet-tile-value { font-size: 1.55rem; line-height: 1.15; }
+.lh-desk-calc .lh-bet-sheet:not(.lh-hedge-sheet) .lh-bet-tile-value .lh-betsize-eye svg { width: 16px; height: 16px; }
+
+/* Desktop two-bet popup (Arbitrage, Low Hold, Hedge strategy): bets side by side, big numbers */
+.lh-desk-twobet .lh-sheet { width: 920px; }
+.lh-desk-toptools { position: absolute; top: 12px; right: 48px; display: flex; align-items: center; gap: 8px; }
+.lh-desk-twobet .lh-sheet-top { padding-right: 330px; }
+.lh-desk-toptools .lh-hedge-both { margin: 0; }
+.lh-desk-qrboth { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 8px; padding: 7px 11px; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
+.lh-desk-qrboth:hover { background: #f1f5f9; }
+.lh-desk-hedge { padding: 14px 18px 16px; overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+.lh-desk-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.lh-desk-pair .lh-hside { margin: 0; }
+.lh-desk-twobet .lh-hside-fields .lh-in { font-size: 1.05rem; }
+.lh-desk-twobet .lh-bet-tiles { grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 10px; margin-top: 12px; }
+.lh-desk-twobet .lh-bet-tile { padding: 10px 12px; border-radius: 10px; }
+.lh-desk-twobet .lh-bet-tile-label { font-size: 0.74rem; }
+.lh-desk-twobet .lh-bet-tile-value { font-size: 1.6rem; line-height: 1.15; }
+.lh-desk-twobet .lh-bet-mkt { margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 10px; }
+/* QR both */
+.lh-qr-both { position: fixed; inset: 0; z-index: 1000020; background: rgba(15, 23, 42, 0.45); display: flex; align-items: center; justify-content: center; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.lh-qr-both-box { background: #fff; border-radius: 12px; padding: 16px 18px 12px; display: grid; grid-template-columns: auto auto; gap: 8px 28px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.3); }
+.lh-qr-both-book { font-weight: 800; font-size: 1rem; color: #0f172a; }
+.lh-qr-both-bet { font-size: 0.82rem; color: #334155; margin: 2px 0 8px; }
+.lh-qr-both-hint { grid-column: 1 / -1; font-size: 0.75rem; color: #64748b; }
+
+/* Two-bet popup: the odds table only as wide as it needs, the actions beside it */
+.lh-desk-lower { display: grid; grid-template-columns: minmax(0, max-content) minmax(200px, 1fr); gap: 18px; align-items: start; margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 10px; }
+.lh-desk-lower .lh-bet-mkt { margin-top: 0; border-top: 0; padding-top: 0; min-width: 0; }
+.lh-desk-lower .cno-mkt-table { width: auto; }
+.lh-desk-lower .cno-mkt-table td, .lh-desk-lower .cno-mkt-table th { padding-left: 10px; }
+.lh-desk-aside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lh-desk-aside .lh-bet-more { grid-auto-flow: row; margin-top: 0; }
+.lh-desk-aside .lh-sheet-label { margin: 6px 0 2px; }
+.lh-desk-aside .lh-desk-orig { margin-top: 6px; }
+
+/* Phone filter sheet: "Set default | Clear" right of Min liquidity's label */
+.lh-field .lh-label:has(.lh-liq-default) { display: flex; align-items: baseline; }
+.lh-liq-default { margin-left: auto; display: inline-flex; align-items: baseline; gap: 6px; text-transform: none; letter-spacing: 0; }
+.lh-liq-default .lh-link-btn { border: 0; background: none; padding: 2px 0; color: #0369a1; font-size: 0.76rem; font-weight: 600; }
+.lh-liq-default .lh-link-btn:disabled { color: #94a3b8; opacity: 0.6; }
+.lh-liq-sep { color: #cbd5e1; font-size: 0.76rem; }
+/* Desktop calc popup: the two tiles' rows line up (name / EV and QK / FV), whatever is above them */
+.lh-desk-calc .lh-evcmp { grid-template-rows: auto auto auto; grid-auto-flow: column; }
+.lh-desk-calc .lh-evcmp-row:not(.lh-evcmp-head) { grid-row: span 3; grid-template-rows: subgrid; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-who { align-self: start; }
+/* EV: green when positive, red when negative (as in the slip), on the slip's light blue tile */
+.lh-evcmp-num.lh-pos-text { color: #047857; }
+.lh-evcmp-num.lh-neg-text { color: #b91c1c; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-ev { background: #e0f2fe; border: 1px solid #bae6fd; border-radius: 8px; padding: 4px 10px 3px; align-self: end; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-ev::after { color: #0369a1; }
+.lh-desk-calc .lh-evcmp-row > .lh-evcmp-qk { align-self: end; padding-bottom: 3px; }
+
+/* ====================================================
+   FILTER PANEL: hidden until the extension has set it up (no flash of CNO's plain filters)
+   Here in the stylesheet (applied before the first paint) as well as in config.js. Not
+   !important, so the animation below can still show the page after 4 seconds on a browser that
+   loads this stylesheet but never runs the scripts (seen on iPhone). data-cno-fouc-off (set by
+   config.js after 8 seconds if setup stalls) shows CNO's page as-is.
+   ==================================================== */
+@keyframes lh-fouc-reveal { to { visibility: visible; opacity: 1; pointer-events: auto; } }
+html:not([data-cno-fouc-off]) #ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > div:nth-child(3) .accordionContent:not(.cno-ready),
+html:not([data-cno-fouc-off]) #ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > .accordionContent:nth-child(3):not(.cno-ready),
+html:not([data-cno-fouc-off]) #cno-markets-filter-wrapper:not(.cno-ready),
+html:not([data-cno-fouc-off]) #cno-games-filter-wrapper:not(.cno-ready) {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  animation: lh-fouc-reveal 0s linear 4s forwards;
+}
+html:not([data-cno-fouc-off]):not(.lh-mobile) layout-body-main-right:has(#ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > div:nth-child(3) .accordionContent:not(.cno-ready)),
+html:not([data-cno-fouc-off]):not(.lh-mobile) layout-body-main-right:has(#ContentPlaceHolderMain_ContentPlaceHolderRight_MyAccordion > .accordionContent:nth-child(3):not(.cno-ready)) {
+  visibility: hidden;
+  animation: lh-fouc-reveal 0s linear 4s forwards;
+}
+
+/* "Odds at every book" couldn't load: a plain message and a Try again button */
+.cno-mkt-error { text-align: center; padding: 10px 0 4px; }
+.cno-mkt-error-text { color: #475569; font-size: 12.5px; }
+.cno-mkt-retry { margin-top: 8px; font: 600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0369a1; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+.cno-mkt-retry:hover { background: #f0f9ff; }
+html.lh-mobile .cno-mkt-retry { min-height: 36px; padding: 6px 16px; font-size: 14px; }

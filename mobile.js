@@ -1,3 +1,5 @@
+// Problem report: this file started (diag.js lists the order the browser ran the files in)
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('mobile'); } catch (e) { /* ignore */ }
 // ====================================================
 // PHONE LAYOUT (html.lh-mobile, switched on in config.js)
 // Positive EV: the results table is hidden and each row is shown as a compact card. A card reads
@@ -21,7 +23,16 @@ function lhEl(tag, cls, text) {
 }
 
 function lhRowInfo(row, heads) {
-  const cellAt = (n) => { const i = heads.indexOf(n); return i >= 0 ? row.children[i] : null; };
+  // Promo pages name the bet's columns "Free Bet Odds", "Boost Bet Sportsbook"...
+  const cellAt = (n) => {
+    let i = heads.indexOf(n);
+    if (i < 0) i = heads.findIndex(h => h.endsWith(` ${n}`) && !h.startsWith('hedge'));
+    return i >= 0 ? row.children[i] : null;
+  };
+  // Promo pages give CNO's fair win chance (EV Hit%) instead of fair odds
+  const hitCell = heads.indexOf('fair odds') < 0 ? cellAt('ev hit%') : null;
+  const hitP = hitCell ? parseFloat(cnoCellText(hitCell)) / 100 : NaN;
+  const hitFair = hitP > 0 && hitP < 1 ? (() => { const v = Math.round(cnoProbToAmericanNum(hitP)); return v > 0 ? `+${v}` : String(v); })() : '';
   const text = (n) => { const c = cellAt(n); return c ? cnoCellText(c) : ''; };
   const dateCell = cellAt('date');
   const dt = dateCell && dateCell.querySelector('datetime');
@@ -36,14 +47,15 @@ function lhRowInfo(row, heads) {
     betName: text('bet name'),
     odds: lhOddsParts(cellAt('odds')),
     book: text('sportsbook'),
-    fair: text('fair odds'),
+    fair: text('fair odds') || hitFair,
     books: text('books'),
+    dateUtc: dt ? (dt.getAttribute('utc') || '') : '',
     when: cnoSlipWhenParts({
       dateUtc: dt ? (dt.getAttribute('utc') || '') : '',
       dateText: dt ? (dt.dataset.lhOrig || dt.textContent).replace(/\s+/g, ' ').trim() : text('date')
     }),
     badge: row.querySelector('.cno-injury-badge'),
-    calc: row.querySelector('input[type="button"][value="Calc"]'),
+    calc: row.querySelector('input[type="button"][value^="Calc"]'),
     bookUrl: (() => {
       const c = cellAt('sportsbook');
       const a = c && (c.querySelector('a[href*="deeplink.aspx"]') || c.querySelector('a[href^="http"]'));
@@ -78,7 +90,9 @@ function lhLoadBookCodes() {
       list.forEach(b => { if (b.isPercentage) lhPctCodes.add(b.shortCode.toUpperCase()); });
     }
     lhCardsSig = '';
-    if (typeof lhHedgeSig !== 'undefined') lhHedgeSig = '';
+    // lhHedgeSig is declared in mobile-hedge.js, which runs later. In Orion all files are one script,
+    // so touching it (even with typeof) before then throws: just skip it until it exists.
+    try { lhHedgeSig = ''; } catch (e) { /* not declared yet */ }
     document.getElementById('lh-filter-chips')?.setAttribute('data-sig', '');
   };
   fill([]);
@@ -91,7 +105,9 @@ function lhLoadBookCodes() {
     chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[CNO_BOOKS_CACHE_KEY]) fill(parseBooksCsv(ch[CNO_BOOKS_CACHE_KEY].newValue)); });
   } catch (e) { /* ignore */ }
 }
+try {
 if (/(^|\.)crazyninjaodds\.com$/i.test(location.hostname)) lhLoadBookCodes();
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:97', e); }
 
 // "DraftKings" -> "DK" (the sportsbooks sheet's short codes)
 function lhBookCode(name) {
@@ -121,18 +137,6 @@ function lhBookChip(name) {
   chip.dataset.full = lhBookFull(name);
   chip.dataset.short = lhBookCode(name);
   return chip;
-}
-function lhFitBookChips(box) {
-  const chips = Array.from(box.querySelectorAll('.lh-card-book[data-full]'));
-  chips.forEach(c => { if (c.textContent !== c.dataset.full) c.textContent = c.dataset.full; });
-  // Read everything first, then shorten
-  const tooWide = chips.filter(c => {
-    if (c.offsetWidth > 104) return true;
-    const leg = c.closest('.lh-hleg');
-    const name = leg && leg.querySelector('.lh-hleg-name');
-    return !!name && name.scrollWidth > name.clientWidth + 1;
-  });
-  tooWide.forEach(c => { c.textContent = c.dataset.short; });
 }
 
 // Odds cell -> { odds: "-116", liq: "$512" } ("-116 ($512 @ 52¢)" on exchanges, "-110 ($2,000)"
@@ -198,16 +202,23 @@ function lhBuildCard(row, info) {
   main.appendChild(bet);
   if (info.market) main.appendChild(lhEl('div', 'lh-card-sub lh-card-mkt', info.market));
   // The full event when it fits on the line, otherwise "CLE @ CHI" (lhFitCardEvents decides)
-  const short = (typeof cnoAbbreviateEvent === 'function' ? cnoAbbreviateEvent(info.event, info.league) : '') || info.event;
-  const full = String(info.event || '').replace(/\(#\d+\)/g, '').replace(/\s+/g, ' ').trim() || short;
+  const ap = cnoApEventPair(info.event, info.league); // with AP ranks for college games
+  const short = ap.short || info.event;
+  const full = ap.full || short;
   const lg = lhShortLeague(info.league);
   const game = lhEl('div', 'lh-card-sub lh-card-game');
   const evEl = lhEl('span', 'lh-card-event', lg && full ? `${lg}: ${full}` : (lg || full));
   evEl.dataset.full = evEl.textContent;
   evEl.dataset.short = lg && short ? `${lg}: ${short}` : (lg || short);
   game.appendChild(evEl);
+  // Same game as a bet in the slip (not the slip's own bet): gray text and an SGP tag
+  if (!on && cnoSlip.legs.length && typeof cnoSlipGameKey === 'function'
+      && cnoSlipGameKeys().has(cnoSlipGameKey({ gameUrl: info.eventLink ? info.eventLink.href : '', event: info.event, dateUtc: info.dateUtc || '', dateText: info.dateRaw || '' }))) {
+    card.classList.add('lh-card-samegame');
+    game.appendChild(cnoSgpTag('cno-sgp-tag lh-card-sgp'));
+  }
   const when = [info.when.day, info.when.time].filter(Boolean).join(' ');
-  if (when) game.appendChild(lhEl('span', `lh-card-when${info.when.day && info.when.day !== 'Today' ? ' lh-not-today' : ''}`, when));
+  if (when) game.appendChild(lhEl('span', `lh-card-when${cnoWhenDayClass(info.when)}`, when));
   main.appendChild(game);
 
   const price = lhEl('div', 'lh-card-odds');
@@ -257,9 +268,25 @@ function lhBuildCard(row, info) {
   return card;
 }
 
+// The cards' quick "anything changed?" check: a count that goes up whenever the results table
+// changes (rows, text, classes such as the hidden-row ones)
+let lhCardsVer = 0, lhCardsQuick = '', lhCardsObs = null, lhCardsObsTable = null;
+function lhWatchCardsTable(table) {
+  if (lhCardsObsTable === table) return;
+  if (lhCardsObs) lhCardsObs.disconnect();
+  lhCardsObs = null;
+  lhCardsObsTable = table;
+  lhCardsVer++;
+  if (!table || typeof MutationObserver === 'undefined') return;
+  lhCardsObs = new MutationObserver(() => { lhCardsVer++; });
+  lhCardsObs.observe(table, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style'] });
+}
+
 // CNO has run a search on this page (page-bridge.js): after that, a missing table means no results
 let lhEvLoaded = false;
+try {
 document.addEventListener('lh-cno-end', () => { lhEvLoaded = true; });
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:272', e); }
 function processMobileEvCards() {
   if (typeof lhHedgePage === 'function' && lhHedgePage()) return; // Arbitrage / Low Hold: mobile-hedge.js
   if (typeof lhGamePage === 'function' && (lhGamePage() || lhGamesListPage() || lhMarketsPage())) return; // Game Odds, Markets: mobile-game.js
@@ -275,11 +302,11 @@ function processMobileEvCards() {
   if (!on) {
     document.getElementById('lh-app')?.remove();
     document.getElementById('lh-filters')?.remove();
-    if (table) table.classList.remove('lh-cards-table');
+    if (table) table.classList.toggle('lh-cards-table', false);
     lhCardsSig = '';
     return;
   }
-  if (table) table.classList.add('lh-cards-table');
+  if (table) table.classList.toggle('lh-cards-table', true);
   const scroll = lhEnsureApp();
   let box = document.getElementById('lh-ev-cards');
   if (!box || box.parentNode !== scroll) {
@@ -291,17 +318,23 @@ function processMobileEvCards() {
     lhSwipeCards(box);
   }
   lhSyncFilterChips();
-  document.documentElement.classList.remove('lh-booting'); // the phone screen is up
+  if (document.documentElement.classList.contains('lh-booting')) document.documentElement.classList.remove('lh-booting'); // the phone screen is up
   lhSyncAppNote(box);
   lhTidyCalcPopup();
   lhFitSlipDock();
 
-  const heads = hasTable ? cnoSlipHeads(table) : [];
-  const rows = hasTable ? Array.from(table.querySelectorAll('tbody > tr:not(.footable-row-detail)'))
-    .filter(r => r.children.length >= 3 && getComputedStyle(r).display !== 'none') : [];
   let evErr = !hasTable && typeof lhHedgeError === 'function' ? lhHedgeError() : '';
   if (/no results/i.test(evErr)) evErr = ''; // just empty, not a problem to fix
-  const sig = `${evErr}#${heads.join(',')}#${cnoSlip.legs.map(l => l.lineId).join(',')}#${rows.length}#` +
+  // Nothing in the table (or anything else the cards show) has changed since the cards were drawn:
+  // skip reading every row again (this runs every half second)
+  lhWatchCardsTable(hasTable ? table : null);
+  const quick = `${lhCardsVer}#${document.documentElement.className}#${typeof apRankingsMap !== 'undefined' ? apRankingsMap.size : 0}#${userSettings.enableApRankings ? 1 : 0}#${evErr}#${cnoSlip.legs.map(l => l.lineId).join(',')}#${userSettings.phoneCardMenuBtn ? 1 : 0}`;
+  if (lhCardsSig && quick === lhCardsQuick) return;
+  lhCardsQuick = quick;
+  const heads = hasTable ? cnoSlipHeads(table) : [];
+  const rows = hasTable ? Array.from(table.tBodies[0] ? table.tBodies[0].rows : [])
+    .filter(r => !r.classList.contains('footable-row-detail') && r.children.length >= 3 && getComputedStyle(r).display !== 'none') : [];
+  const sig = `${typeof apRankingsMap !== 'undefined' ? apRankingsMap.size : 0}#${userSettings.enableApRankings ? 1 : 0}#${evErr}#${heads.join(',')}#${cnoSlip.legs.map(l => l.lineId).join(',')}#${rows.length}#` +
     rows.map(r => `${r.textContent}|${r.querySelector('.cno-injury-badge') ? 1 : 0}`).join('~');
   if (sig + (userSettings.phoneCardMenuBtn ? '#more' : '') === lhCardsSig) return;
   lhCardsSig = sig + (userSettings.phoneCardMenuBtn ? '#more' : '');
@@ -360,6 +393,7 @@ function lhFitToScreen(el) {
 
 // The box being typed in: once the keyboard is up, scroll it into the part of the sheet that's
 // still visible (above the keyboard)
+try {
 document.addEventListener('focusin', (e) => {
   const t = e.target;
   if (!lhMobileOn() || !t || !t.closest || !t.closest('#lh-filters, #lh-actions') || !lhTyping()) return;
@@ -374,6 +408,7 @@ document.addEventListener('focusin', (e) => {
     else if (r.top < visTop) box.scrollTop -= visTop - r.top + 8;
   }, 350);
 });
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:373', e); }
 // Full-screen popups from the rest of the extension (Save / Saved filters, market search, confirms)
 const lhFitted = new Set();
 function lhFitOpenLayers() {
@@ -397,22 +432,42 @@ function lhWatchBody() {
     }));
   }).observe(document.body, { childList: true });
 }
+try {
 lhWatchBody();
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:410', e); }
+// --lh-vh: the visible screen height for the sheets' max heights in content.css (iPhone's vh is
+// taller than what's visible). Kept at the full height while the keyboard is up, like the sheets.
+function lhSetVh() {
+  try {
+    const vv = window.visualViewport;
+    if (!vv || !lhMobileOn()) { document.documentElement.style.removeProperty('--lh-vh'); return; }
+    document.documentElement.style.setProperty('--lh-vh', `${Math.round(lhScreenHeight(vv))}px`);
+  } catch (e) { /* ignore */ }
+}
+try {
 if (window.visualViewport) {
+  lhSetVh();
+  window.visualViewport.addEventListener('resize', lhSetVh);
+  window.addEventListener('orientationchange', () => setTimeout(lhSetVh, 300));
+  setInterval(lhSetVh, 1500); // phone layout switching on/off, toolbars settling
   window.visualViewport.addEventListener('resize', lhFitOpenLayers);
   window.visualViewport.addEventListener('scroll', lhFitOpenLayers);
 }
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:411', e); }
 
 function lhCloseActions() {
   const s = document.getElementById('lh-actions');
   if (!s) return;
+  if (s.classList.contains('lh-desk-calc') && typeof lhDeskCalcClosed === 'function') lhDeskCalcClosed();
   s.classList.remove('lh-open');
   setTimeout(() => s.remove(), 180);
 }
+try {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') lhCloseActions(); });
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:422', e); }
 
-function lhOpenActions(card) {
-  const row = lhCardRows.get(card);
+function lhOpenActions(card, rowArg, preset) {
+  const row = rowArg || lhCardRows.get(card); // rowArg: the desktop calc popup opens it from a table row
   if (!row || !row.isConnected) return;
   const table = row.closest('table');
   const heads = cnoSlipHeads(table);
@@ -439,9 +494,9 @@ function lhOpenActions(card) {
   title.appendChild(lhEl('div', 'lh-sheet-sub', [info.market, lhShortLeague(info.league)].filter(Boolean).join(' · ')));
   // The full event, linking to its game page (CNO's normal page, new tab)
   const game = lhEl('div', 'lh-sheet-sub lh-bet-game');
-  const evName = String(info.event || '').replace(/\(#\d+\)/g, '').replace(/\s+/g, ' ').trim();
+  const evName = cnoApEventPair(info.event, info.league).full;
   if (info.eventLink) {
-    const a = lhEl('a', 'lh-bet-event', `${evName} ↗`);
+    const a = lhEl('a', 'lh-bet-event', `${evName}\u00a0↗`);
     a.href = info.eventLink.href;
     a.target = '_blank';
     a.rel = 'noopener';
@@ -449,7 +504,7 @@ function lhOpenActions(card) {
     game.appendChild(a);
   } else game.appendChild(lhEl('span', 'lh-bet-event', evName));
   const whenTxt = [info.when.day, info.when.time].filter(Boolean).join(' ');
-  if (whenTxt) game.appendChild(lhEl('span', `lh-card-when lh-bet-when${info.when.day && info.when.day !== 'Today' ? ' lh-not-today' : ''}`, whenTxt));
+  if (whenTxt) game.appendChild(lhEl('span', `lh-card-when lh-bet-when${cnoWhenDayClass(info.when)}`, whenTxt));
   title.appendChild(game);
   headRow.appendChild(title);
   const headRight = lhEl('div', 'lh-bet-headright');
@@ -486,7 +541,18 @@ function lhOpenActions(card) {
   oddsIn.dataset.lhCalc = '1';
   const boostIn = lhInput('', { mode: 'decimal', placeholder: '0' });
   boostIn.dataset.lhCalc = '1';
-  inputs.appendChild(lhField('Odds', oddsIn));
+  // Books priced in % (exchanges): a % box next to the odds; typing either one updates the other
+  let pctIn = null;
+  if (typeof lhIsPctBook === 'function' && lhIsPctBook(info.book) && typeof americanToPercentage === 'function') {
+    const start = americanToPercentage(info.odds.odds);
+    pctIn = lhInput(start ? `${parseFloat(start)}` : '', { mode: 'decimal', placeholder: '50' });
+    pctIn.classList.add('lh-pct-in');
+    const oddsRow = lhEl('div', 'lh-in-row lh-odds-pct-row');
+    oddsRow.appendChild(oddsIn);
+    oddsRow.appendChild(pctIn);
+    oddsRow.appendChild(lhEl('span', 'lh-pct-sign', '%'));
+    inputs.appendChild(lhField('Odds', oddsRow));
+  } else inputs.appendChild(lhField('Odds', oddsIn));
   // Promo: Profit boost % / Free bet / Risk-free (% you keep when converting the refund)
   const promoSel = lhEl('select', 'lh-in lh-promo-sel');
   [['boost', 'Profit boost'], ['free', 'Free bet'], ['risk', 'Risk-free']].forEach(([v, t]) => { const o = lhEl('option', '', t); o.value = v; promoSel.appendChild(o); });
@@ -498,6 +564,14 @@ function lhOpenActions(card) {
   inputs.appendChild(promoField);
   sheet.appendChild(inputs);
   let promo = 'boost', boostVal = '', convVal = '';
+  // The desktop calc popup on the Free Bet / Odds Boost pages: the promo already filled in
+  if (preset && preset.promo) {
+    promo = preset.promo;
+    promoSel.value = promo;
+    if (promo === 'boost') { boostVal = String(preset.value || ''); boostIn.value = boostVal; }
+    promoBox.hidden = promo === 'free';
+    if (promoBox.lhSync) promoBox.lhSync();
+  }
   promoSel.addEventListener('change', () => {
     if (promo === 'boost') boostVal = boostIn.value; else if (promo === 'risk') convVal = boostIn.value;
     promo = promoSel.value;
@@ -518,15 +592,17 @@ function lhOpenActions(card) {
     who.appendChild(subEl);
     const fair = lhEl('div', 'lh-evcmp-num', '—');
     const ev = lhEl('div', 'lh-evcmp-num lh-evcmp-ev', '—');
-    tr.appendChild(who); tr.appendChild(fair); tr.appendChild(ev);
+    const qk = lhEl('div', 'lh-evcmp-num lh-evcmp-qk', '—'); // desktop calc popup only (content.css)
+    tr.appendChild(who); tr.appendChild(fair); tr.appendChild(ev); tr.appendChild(qk);
     cmp.appendChild(tr);
-    return { tr, who, name: who.firstChild, sub: subEl, fair, ev };
+    return { tr, who, name: who.firstChild, sub: subEl, fair, ev, qk };
   };
   const head = lhEl('div', 'lh-evcmp-row lh-evcmp-head');
   head.appendChild(lhEl('div', '', ''));
   head.appendChild(lhEl('div', 'lh-evcmp-num', 'Fair'));
   const evHead = lhEl('div', 'lh-evcmp-num', 'EV');
   head.appendChild(evHead);
+  head.appendChild(lhEl('div', 'lh-evcmp-num lh-evcmp-qk', 'QK'));
   cmp.appendChild(head);
   const cnoRow = cmpRow('CNO', '');
   sheet.appendChild(cmp);
@@ -546,6 +622,13 @@ function lhOpenActions(card) {
     return { t, v, sub, label: t.firstChild };
   };
   const tQk = tile('Quarter Kelly'), tSize = tile('Bet size');
+  let sizeFrom = 'auto';
+  const swapBtn = lhEl('button', 'lh-size-swap', '⇄');
+  swapBtn.type = 'button';
+  swapBtn.title = 'Bet size from CNO or from your sharps';
+  swapBtn.hidden = true;
+  swapBtn.addEventListener('click', (e) => { e.stopPropagation(); sizeFrom = tSize.label.textContent.includes('CNO') ? 'sharp' : 'cno'; draw(); });
+  tSize.t.appendChild(swapBtn);
   // Bet size: the eye hides the dollar amount (the same setting as the desktop and slip eye)
   const sizeAmt = lhEl('span', 'lh-betsize-amt', '—');
   const eye = lhEl('button', 'lh-betsize-eye');
@@ -559,9 +642,11 @@ function lhOpenActions(card) {
   });
   sheet.appendChild(tiles);
 
+  // Power for heavy favorites: CNO's fair odds blended toward CNO's power fair odds (loads below)
+  let cnoPwr = null;
   const calc = () => {
     const d = cnoSlipDec(String(oddsIn.value).trim());
-    const fd = cnoSlipDec(info.fair);
+    const fd = cnoPwr ? 1 / cnoPwr.p : cnoSlipDec(info.fair);
     const num = Math.max(0, parseFloat(String(boostIn.value).replace(/[^0-9.]/g, '')) || 0);
     const boost = promo === 'boost' ? num : 0;
     const conv = promo === 'risk' ? (num > 0 ? Math.min(num, 100) / 100 : 0.7) : 0;
@@ -579,13 +664,19 @@ function lhOpenActions(card) {
   const draw = () => {
     const c = calc();
     evHead.textContent = c.promo === 'free' ? 'Kept' : 'EV';
-    cnoRow.fair.textContent = info.fair || '—';
+    cnoRow.fair.textContent = cnoPwr ? (cnoProbabilityToAmerican(cnoPwr.p) || info.fair) : (info.fair || '—');
     cnoRow.sub.textContent = isFinite(c.p) ? `${(c.p * 100).toFixed(1)}% to hit` : '';
+    if (cnoPwr) cnoRow.sub.appendChild(lhPwrTag(cnoPwr, cnoPwrExplain(cnoPwr, `${cnoPwr.books} books two-sided (Min Books ${cnoPwr.minBooks})`)));
     cnoRow.ev.textContent = evText(c.ev, c.promo);
     evClass(cnoRow.ev, c.ev, c.promo);
+    { const km = (cnoSlipKelly || { mult: 0.25 }).mult; const u = c.kellyFull * km; cnoRow.qk.textContent = u > 0 ? `${u.toFixed(u < 0.1 ? 3 : 2)}u` : '—'; cnoRow.qk.dataset.label = typeof cnoKellyLabel === 'function' ? cnoKellyLabel(km) : 'Quarter Kelly'; }
     const sh = sharps ? sharps.draw(c) : null; // { ev, kellyFull } when the sharps priced it
     // Kelly from your sharps when they priced it, else from CNO
-    const src = sh && isFinite(sh.ev) ? sh : c;
+    // Kelly / bet size from your sharps when they priced it, else CNO; the bet size tile swaps them
+    const haveSh = !!(sh && isFinite(sh.ev));
+    const src = haveSh && sizeFrom !== 'cno' ? sh : c;
+    tSize.label.textContent = `Bet size (${src === c ? 'CNO' : 'sharps'})`;
+    swapBtn.hidden = !haveSh;
     const k = cnoSlipKelly || { mult: 0.25, bankroll: null };
     const units = src.kellyFull * k.mult;
     tQk.label.textContent = typeof cnoKellyLabel === 'function' ? cnoKellyLabel(k.mult) : 'Quarter Kelly';
@@ -604,10 +695,21 @@ function lhOpenActions(card) {
     warn.hidden = !differ;
     if (differ) warn.textContent = c.ev > 0 ? 'CNO says +EV, your sharps don’t.' : 'Your sharps say +EV, CNO doesn’t.';
   };
-  oddsIn.addEventListener('input', draw);
+  oddsIn.addEventListener('input', () => {
+    if (pctIn && document.activeElement !== pctIn) { const p = americanToPercentage(String(oddsIn.value).trim()); pctIn.value = p ? `${parseFloat(p)}` : ''; }
+    draw();
+  });
+  if (pctIn) pctIn.addEventListener('input', () => {
+    const am = typeof percentageToAmerican === 'function' ? percentageToAmerican(String(pctIn.value).replace('%', '').trim()) : null;
+    if (am) { oddsIn.value = am; draw(); }
+  });
   boostIn.addEventListener('input', draw);
   sharps = lhSharpsRow(cmp, cmpRow, info, calc, draw);
   draw();
+  if (info.eventLink && typeof cnoPwrForCno === 'function' && cnoPwrSettings().on
+      && cnoAmericanToProb(info.fair) > cnoAmericanToProb(cnoPwrSettings().start)) {
+    cnoPwrForCno(info.eventLink.href, cnoPageMinBooks() || 1).then(b => { if (b && b.ok && wrap.isConnected) { cnoPwr = b; draw(); } });
+  }
   // Your Kelly settings come from CNO's Settings page: redraw once they're in
   let tries = 0;
   const waitKelly = setInterval(() => { draw(); if (++tries > 8 || !wrap.isConnected) clearInterval(waitKelly); }, 400);
@@ -629,6 +731,12 @@ function lhOpenActions(card) {
     try {
       const u = new URL(base);
       const c = calc();
+      if (cnoPwr) {
+        // Power-adjusted: the blended fair odds, noted in the comment
+        const lo = u.searchParams.get('LegOdds') || '';
+        const cm = lo.split('//').slice(1).join('//').trim();
+        u.searchParams.set('LegOdds', `${cnoExactAmerican(cnoPwr.p)}     // ${[cm, `power-adjusted ${Math.round(cnoPwr.share * 100)}_PCT_`].filter(Boolean).join(' | ')}`);
+      }
       if (c.d) u.searchParams.set('FinalOdds', c.odds.replace('+', ''));
       if (c.promo === 'boost' && c.boost > 0) { u.searchParams.set('Boost_Bool', '1'); u.searchParams.set('Boost_Text', String(c.boost)); u.searchParams.set('Boost_Type', '0'); }
       return u.toString().replace(/%25/g, '_PCT_');
@@ -637,7 +745,7 @@ function lhOpenActions(card) {
 
   // ---- Main actions ----
   const main = lhEl('div', 'lh-bet-main');
-  if (info.lineId) {
+  if (info.lineId && (typeof cnoSlipOnPage !== 'function' || cnoSlipOnPage())) {
     const inSlip = cnoSlipHas(info.lineId);
     main.appendChild(act(inSlip ? 'Remove from slip' : 'Add to slip', inSlip ? CNO_SLIP_REMOVE_SVG : CNO_SLIP_PLUS_SVG, () => {
       // Add with the odds typed here
@@ -661,10 +769,11 @@ function lhOpenActions(card) {
     box.appendChild(body);
     sheet.appendChild(box);
     const load = (fresh) => {
+      body.replaceChildren(document.createTextNode('Loading odds…'));
       cnoMarketOdds(info.eventLink.href, info.book, fresh).then(d => {
         if (!box.isConnected) return;
-        box.replaceChildren(lhMktLabel(info.eventLink), cnoMarketOddsView(d, { limit: 5, onRefresh: () => load(true) }));
-      }).catch(err => { if (box.isConnected) body.textContent = err.message || "Couldn't read the game page."; });
+        box.replaceChildren(lhMktLabel(info.eventLink), cnoMarketOddsView(d, { limit: 5, fv: true, onRefresh: () => load(true) }));
+      }).catch(err => { if (box.isConnected) body.replaceChildren(cnoMarketOddsError(err, () => load(true))); });
     };
     load(false);
   }
@@ -674,7 +783,7 @@ function lhOpenActions(card) {
   const injOn = typeof userSettings === 'undefined' || userSettings.enableInjuryBadges !== false;
   if (injOn && CNO_INJURY_LEAGUES.includes(info.league.toUpperCase())) {
     more.appendChild(act('Team Injuries', ico(CNO_INJURY_ICON_SVG, 16), () => {
-      cnoOpenInjuryPopup(card, row, info.league.toUpperCase());
+      cnoOpenInjuryPopup(card || row, row, info.league.toUpperCase());
       // Tie it to the row, not the card: the cards are redrawn when the results change
       if (typeof cnoInjuryPopup !== 'undefined' && cnoInjuryPopup) cnoInjuryPopup._anchor = row;
     }, 'lh-sheet-small', true));
@@ -730,9 +839,16 @@ function lhOpenActions(card) {
 // do the real work (saved filters, injured players, Refine: Leagues, ...).
 // ====================================================
 
+// A filter box by the end of its id. Remembered (see cnoQueryAllCached): a box that isn't on this
+// page (the hedge boxes on Positive EV) was otherwise searched for across the whole page every pass.
+const lhFCache = new Map();
 function lhF(suffix) {
+  const hit = lhFCache.get(suffix);
+  if (hit && (hit.el ? hit.el.isConnected : hit.epoch === cnoScanEpoch && hit.gen === cnoQGen)) return hit.el;
   const c = getFilterAccordionContainer();
-  return (c && c.querySelector(`[id$="${suffix}"]`)) || document.querySelector(`[id$="${suffix}"]`);
+  const el = (c && c.querySelector(`[id$="${suffix}"]`)) || document.querySelector(`[id$="${suffix}"]`);
+  lhFCache.set(suffix, { el, epoch: cnoScanEpoch, gen: cnoQGen });
+  return el;
 }
 function lhBookSelect() { return lhF('DropDownListSportsbookSite_All') || lhF('DropDownListSportsbookSite_NonDFS'); }
 function lhSelText(sel) { return sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text.trim() : ''; }
@@ -897,11 +1013,14 @@ function lhCloseFilters() {
   s.id = '';
   setTimeout(() => s.remove(), 180);
 }
+try {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && document.getElementById('lh-filters') && !document.querySelector('#cno-save-filter-modal, #cno-apply-filter-modal')) lhCloseFilters();
 });
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:910', e); }
 
 // Close the sheet whenever CNO starts an Update (ours, a saved filter, a "Filter to this"...)
+try {
 (function lhCloseFiltersOnUpdate() {
   let hooked = false;
   const hook = () => {
@@ -919,6 +1038,7 @@ document.addEventListener('keydown', (e) => {
     if (e.target && e.target.closest && e.target.closest('[id*="ButtonUpdate"]')) lhCloseFilters();
   }, true);
 })();
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:915', e); }
 
 function lhInput(value, opts = {}) {
   const i = lhEl('input', 'lh-in');
@@ -1160,8 +1280,8 @@ function lhOpenFilters(refill, focusKey) {
   const p2 = lhPanel('Event and market bets', true);
   if (lhF('TextBoxEventNameContains')) F.event = lhInput(lhRawText('TextBoxEventNameContains'));
   if (lhF('TextBoxMaximumDateHours')) F.hours = lhInput(lhF('TextBoxMaximumDateHours').value, { mode: 'numeric' });
-  const evRow = lhPair(F.event && lhField('Event/team name', lhClearable(F.event)), F.hours && lhField('Games within hours', F.hours));
-  if (evRow.classList) evRow.classList.add('lh-pair-wide');
+  const evRow = lhPair(F.event && lhField('Event/team name', lhClearable(F.event)), F.hours && lhField('Within hrs', F.hours));
+  if (evRow.classList) evRow.classList.add('lh-pair-event'); // the name gets most of the row; hours are 2-3 digits
   p2.body.appendChild(evRow);
   // AP Top 25 (the extension's checkbox under Event name): only for NCAAF / NCAAB
   const top25 = document.getElementById('cno-top25-cb');
@@ -1346,7 +1466,24 @@ function lhAdvancedPanel(F) {
     return lhField(label, F[key]);
   };
   p3.body.appendChild(lhPair(num('minBooks', 'TextBoxMinimumOddsProviderCount', 'Min books', 'numeric'), num('minEv', 'TextBoxMinimumEVPercentage', 'Min EV%', 'decimal')));
-  p3.body.appendChild(lhPair(num('minLiq', 'TextBoxMinimumLiquidity', 'Min liquidity', 'numeric'), null));
+  // Arbitrage / Low Hold: the box gets the whole row, with "Set default | Clear" right of its label
+  const liqField = num('minLiq', 'TextBoxMinimumLiquidity', 'Min liquidity', 'numeric');
+  if (liqField && typeof cnoLiqPage === 'function' && cnoLiqPage()) {
+    const lab = liqField.querySelector('.lh-label');
+    const links = lhEl('span', 'lh-liq-default');
+    const mk = (t, fn) => { const b = lhEl('button', 'lh-link-btn', t); b.type = 'button'; b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fn(); }); return b; };
+    const clr = mk('Clear', () => cnoSaveLiqDefault('', () => { lhToast('Default cleared.'); sync(); }));
+    const set = mk('Set default', () => {
+      const v = String(F.minLiq.value || '').trim();
+      if (!v) { lhToast('Enter a minimum liquidity first.'); return; }
+      cnoSaveLiqDefault(v, () => { lhToast(`Default Min liquidity: ${v}`); sync(); });
+    });
+    const sync = () => { clr.disabled = !cnoLiqDefault(); };
+    links.append(set, lhEl('span', 'lh-liq-sep', '|'), clr);
+    sync();
+    if (lab) lab.appendChild(links);
+    p3.body.appendChild(liqField);
+  } else p3.body.appendChild(lhPair(liqField, null));
   p3.body.appendChild(lhPair(num('minPts', 'TextBoxMinimumBetPoints', 'Min bet points'), num('maxPts', 'TextBoxMaximumBetPoints', 'Max bet points')));
   p3.body.appendChild(lhPair(num('minSides', 'TextBoxMinimumSubMarketSideCount', 'Min market sides', 'numeric'), num('maxSides', 'TextBoxMaximumSubMarketSideCount', 'Max market sides', 'numeric')));
 
@@ -1524,7 +1661,7 @@ function lhFitSlipDock() {
   const dock = document.getElementById('cno-slip-dock');
   if (!dock) return;
   if (!lhMobileOn()) { if (dock.dataset.lhFit) { dock.style.cssText = ''; delete dock.dataset.lhFit; } return; }
-  dock.dataset.lhFit = '1';
+  if (dock.dataset.lhFit !== '1') dock.dataset.lhFit = '1';
   if (!dock.dataset.lhSwipe) {
     dock.dataset.lhSwipe = '1';
     lhSwipeSlipLegs(dock);
@@ -1562,10 +1699,12 @@ function lhFitWidth(el) {
 }
 
 // Tapping the dimmed page above the open slip closes it
+try {
 document.addEventListener('click', (e) => {
   if (!lhMobileOn() || !e.target || e.target.id !== 'cno-slip-dock') return;
   if (typeof cnoSlipClose === 'function') cnoSlipClose();
 });
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:1575', e); }
 
 // Open slip on a phone: "Open at DK" sits beside the Profit boost box, under the parlay title
 function lhMobileSlipPanel(panel) {
@@ -1614,9 +1753,11 @@ function lhMobileSlipPanel(panel) {
 
 const LH_EDGE = 24;
 let lhDragEnd = 0; // a drag just ended: swallow the click it would make
+try {
 document.addEventListener('click', (e) => {
   if (Date.now() - lhDragEnd < 350) { e.preventDefault(); e.stopPropagation(); }
 }, true);
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:1627', e); }
 
 // Horizontal swipes on items inside root (delegated: the items are redrawn often)
 function lhSwipeArea(root, selector, opts) {
@@ -1836,6 +1977,7 @@ const LH_ON_CNM = /(^|\.)crazyninjamike\.com$/i.test(location.hostname);
 let lhMenuCache = null;
 let lhMenuCacheRead = !LH_ON_CNM;
 let lhMenuSaved = false;
+try {
 if (LH_ON_CNM) {
   try {
     chrome.storage.local.get({ [LH_MENU_KEY]: '' }, (d) => {
@@ -1848,6 +1990,7 @@ if (LH_ON_CNM) {
     });
   } catch (e) { lhMenuCacheRead = true; }
 }
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:1849', e); }
 function lhSaveMenuCopy() {
   if (lhMenuSaved || LH_ON_CNM) return;
   const menu = document.querySelector('nav ul.menu');
@@ -1921,7 +2064,9 @@ function lhFitPlainBar() {
     document.body.style.setProperty('padding-top', `${Math.ceil(50 / s)}px`, 'important');
   }
 }
+try {
 if (window.visualViewport) ['resize', 'scroll'].forEach(n => window.visualViewport.addEventListener(n, lhFitPlainBar));
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:1934', e); }
 
 // "Odds at every book" with, on the right, a link to the bet's game page (CNO's own page, at this bet)
 function lhMktLabel(eventLink) {
@@ -1949,7 +2094,9 @@ function lhPageTitle() {
   if (/\/site\/browse\/games?\.aspx$/.test(path)) return 'Game Odds';
   if (/\/site\/browse\/markets\.aspx$/.test(path)) return 'Markets';
   const hp = typeof lhHedgePage === 'function' ? lhHedgePage() : '';
-  if (hp && typeof LH_PAGE_LABELS !== 'undefined' && LH_PAGE_LABELS[hp]) return LH_PAGE_LABELS[hp];
+  let labels = null; // declared in mobile-hedge.js (try: Orion throws on typeof before it's declared)
+  try { labels = typeof LH_PAGE_LABELS !== 'undefined' ? LH_PAGE_LABELS : null; } catch (e) { /* not yet */ }
+  if (hp && labels && labels[hp]) return labels[hp];
   const h1 = !LH_ON_CNM && document.querySelector('layout-body-main-right > h1');
   return h1 ? h1.textContent.trim() : document.title.replace(/\s*-\s*CrazyNinjaOdds.*$/i, '').trim();
 }
@@ -2000,7 +2147,9 @@ function lhCloseNav() {
   n.id = '';
   setTimeout(() => n.remove(), 200);
 }
+try {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') lhCloseNav(); });
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:2013', e); }
 
 function lhOpenNav() {
   if (document.getElementById('lh-nav')) return;
@@ -2143,12 +2292,12 @@ function lhOpenNav() {
 function lhTidyCalcPopup() {
   // CNO copies the book's name from the row, and in the hidden table that copy picks up the
   // extension's "QR" button text ("DraftKingsQR"): take it off so the name links to the bet again
-  document.querySelectorAll('span[id^="PopupCalc"][id$="SportsbookSite"]').forEach(el => {
+  cnoQueryAllCached('span[id^="PopupCalc"][id$="SportsbookSite"]').forEach(el => {
     if (el.querySelector('a')) return;
     const t = el.textContent.trim();
     if (/QR$/.test(t)) el.textContent = t.replace(/\s*QR$/, '');
   });
-  document.querySelectorAll('[id^="PopupCalc"][id$="SportLeague"]').forEach(el => {
+  cnoQueryAllCached('[id^="PopupCalc"][id$="SportLeague"]').forEach(el => {
     const m = el.textContent.trim().match(/^(.+?)\s+-\s+(.+)$/);
     if (m && m[1].toLowerCase() === m[2].toLowerCase() && el.textContent !== m[1]) el.textContent = m[1];
   });
@@ -2231,11 +2380,18 @@ function lhSyncStale() {
   const span = el.firstChild;
   if (span.textContent !== t) span.textContent = t;
 }
+try {
 document.addEventListener('lh-cno-end', () => { lhResultsAt = Date.now(); lhSyncStale(); });
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:2244', e); }
+try {
 setInterval(() => { if (!document.hidden) lhSyncStale(); }, 15000);
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:2245', e); }
+try {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) lhSyncStale(); });
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:2246', e); }
 
 // While CNO is getting new results: a thin bar under the top bar
+try {
 (function lhAppProgress() {
   let hooked = false;
   const hook = () => {
@@ -2260,6 +2416,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) lhSy
   });
   document.addEventListener('lh-cno-end', () => { clearTimeout(stuck); document.documentElement.classList.remove('lh-loading'); });
 })();
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:2249', e); }
 
 // ====================================================
 // PHONE LAYOUT: LONG-PRESS, CHIP MENU, PULL TO REFRESH
@@ -2393,6 +2550,7 @@ function lhLongPressTip(body) {
 function lhCloseChipMenu() { document.getElementById('lh-chipmenu')?.remove(); }
 // The chip whose choice list is open: tapping it again just closes the list
 let lhMenuChip = null, lhMenuChipShut = 0;
+try {
 document.addEventListener('pointerdown', (e) => {
   const m = document.getElementById('lh-chipmenu');
   if (m && !m.contains(e.target)) {
@@ -2400,6 +2558,7 @@ document.addEventListener('pointerdown', (e) => {
     lhCloseChipMenu();
   }
 }, true);
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:2406', e); }
 
 // Long-press menu for a filter chip (also used for the slip bar: items = [[label, fn, cls]])
 function lhPopMenu(anchor, items) {
@@ -2420,13 +2579,6 @@ function lhPopMenu(anchor, items) {
   const below = r.bottom + 6 + m.offsetHeight < vh - 8;
   m.style.left = `${left}px`;
   m.style.top = `${below ? r.bottom + 6 : Math.max(8, r.top - m.offsetHeight - 6)}px`;
-}
-
-function lhChipMenu(chip, c) {
-  lhPopMenu(chip, [
-    ['Edit', () => lhOpenFilters(false, c.key)],
-    ['Remove', () => lhRemoveFilter(c), 'lh-danger']
-  ]);
 }
 
 // Remove one filter. Filters the extension applies by hiding rows clear right away; CNO's run an
@@ -2532,22 +2684,43 @@ function lhPullToRefresh(scroll, ptr) {
 // (small phones, larger text). Checked again when the screen turns or the text size changes.
 function lhFitCardEvents(box) {
   if (!box) return;
-  lhFitBookChips(box);
+  // All the writes, then all the reads, then the writes again: each switch between writing and
+  // measuring makes the browser lay out every card again (slow on a phone with 100 cards)
+  const chips = Array.from(box.querySelectorAll('.lh-card-book[data-full]'));
   const evs = Array.from(box.querySelectorAll('.lh-card-event'));
-  evs.forEach(e => { if (e.textContent !== e.dataset.full) e.textContent = e.dataset.full; });
-  evs.forEach(e => e.classList.remove('lh-wrap'));
-  const tooWide = evs.filter(e => e.offsetWidth > e.parentNode.clientWidth + 1); // read all first, then write
-  tooWide.forEach(e => { e.textContent = e.dataset.short; });
+  chips.forEach(c => { if (c.textContent !== c.dataset.full) c.textContent = c.dataset.full; });
+  evs.forEach(e => { if (e.textContent !== e.dataset.full) e.textContent = e.dataset.full; e.classList.toggle('lh-wrap', false); });
+  const chipsWide = chips.filter(c => {
+    if (c.offsetWidth > 104) return true;
+    const leg = c.closest('.lh-hleg');
+    const name = leg && leg.querySelector('.lh-hleg-name');
+    return !!name && name.scrollWidth > name.clientWidth + 1;
+  });
+  const evsWide = evs.filter(e => e.offsetWidth > e.parentNode.clientWidth + 1);
+  chipsWide.forEach(c => { c.textContent = c.dataset.short; });
+  evsWide.forEach(e => { e.textContent = e.dataset.short; });
   // Still too wide (very long names, big text): let it wrap rather than run off the card
-  evs.filter(e => e.offsetWidth > e.parentNode.clientWidth + 1).forEach(e => e.classList.add('lh-wrap'));
+  if (evsWide.length) evsWide.filter(e => e.offsetWidth > e.parentNode.clientWidth + 1).forEach(e => e.classList.add('lh-wrap'));
 }
 let lhFitW = 0;
+try {
 window.addEventListener('resize', () => {
   const w = window.innerWidth;
   if (Math.abs(w - lhFitW) < 2) return; // the keyboard opening changes the height only
   lhFitW = w;
   lhFitCardEvents(document.getElementById('lh-ev-cards'));
 }, { passive: true });
+} catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:2555', e); }
+
+// Power for heavy favorites: the quiet "PWR 60%" tag; a tap shows the numbers
+function lhPwrTag(b, text) {
+  const t = lhEl('span', 'cno-slip-cno-badge cno-pwr-tag lh-pwr-tag', cnoPwrTagText(b));
+  t.setAttribute('role', 'button');
+  t.tabIndex = 0;
+  t.title = text;
+  t.addEventListener('click', (e) => { e.stopPropagation(); lhToast(text); });
+  return t;
+}
 
 // The first time your sharps price a bet while you're still on the default sharp sets: say so, once
 function lhDefaultSharpsNote(cmp, sinfo, r) {
@@ -2591,13 +2764,25 @@ function lhSharpsRow(cmp, cmpRow, info, calc, redraw) {
       return null;
     }
     c = c || calc();
-    const pe = cnoPromoEv(r.fair, c.bd, c.promo, c.conv);
+    const pe = c.evFromP ? { ev: c.evFromP(r.fair), kellyFull: c.kellyFromP ? c.kellyFromP(r.fair) : 0 } : cnoPromoEv(r.fair, c.bd, c.promo, c.conv);
     const names = r.books.filter(b => b.usable).map(b => b.code).join(', ');
     row.sub.textContent = `${names} · ${r.mode === 'weighted' ? 'weighted' : 'average'}`;
+    if (r.pwr && r.pwr.share > 0) row.sub.appendChild(lhPwrTag(r.pwr, r.pwr.text));
     row.fair.textContent = cnoProbabilityToAmerican(r.fair) || '—';
     row.ev.textContent = !isFinite(pe.ev) ? '—' : (c.promo === 'free' ? `${(pe.ev * 100).toFixed(1)}%` : cnoFmtPct(pe.ev, true));
     row.ev.classList.toggle('lh-pos-text', c.promo !== 'free' && pe.ev > 0);
     row.ev.classList.toggle('lh-neg-text', c.promo !== 'free' && pe.ev < 0);
+    if (row.qk) { const km = (cnoSlipKelly || { mult: 0.25 }).mult; const u = pe.kellyFull * km; row.qk.textContent = u > 0 ? `${u.toFixed(u < 0.1 ? 3 : 2)}u` : '—'; row.qk.dataset.label = typeof cnoKellyLabel === 'function' ? cnoKellyLabel(km) : 'Quarter Kelly'; }
+    // Desktop calc popup: the Devigger with your sharps' fair odds
+    if (r.deviggerUrl && !row.who.querySelector('.lh-sharps-devig')) {
+      const dv = lhEl('a', 'lh-sharps-devig', 'Devigger ↗');
+      dv.target = '_blank'; dv.rel = 'noopener';
+      dv.title = "Open this bet in the Devigger with your sharps' fair odds";
+      dv.addEventListener('click', (e) => e.stopPropagation());
+      row.who.appendChild(dv);
+    }
+    const dvl = row.who.querySelector('.lh-sharps-devig');
+    if (dvl && r.deviggerUrl) dvl.href = r.deviggerUrl.replace(/%25/g, '_PCT_');
     // Each sharp book (the same detail as the Sharp FV popup)
     detail.replaceChildren();
     const tbl = lhEl('table', 'cno-mkt-table');
@@ -2696,3 +2881,6 @@ function lhChipPicker(anchor, key) {
   const cur = m.querySelector('.lh-on');
   if (cur) cur.scrollIntoView({ block: 'center' });
 }
+
+// Problem report: this file ran to the end
+try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('mobile end'); } catch (e) { /* ignore */ }
