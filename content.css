@@ -2286,10 +2286,9 @@ td.cno-days-5, td.cno-days-5 * { color: #c54e4a !important; }
 td.cno-days-6, td.cno-days-6 * { color: #cd3c36 !important; }
 td.cno-days-7, td.cno-days-7 * { color: #d42a22 !important; }
 
-/* Power for heavy favorites: the quiet "PWR 60%" tag (details on hover / tap) */
-.cno-pwr-tag { cursor: help; margin-right: 4px; }
-.lh-pwr-tag { margin-left: 6px; margin-right: 0; vertical-align: 1px; }
-.cno-sharp-sub.cno-pwr-tag { color: #94a3b8; font-size: 10px; margin: 0; }
+/* Devig method: the tag on a leg it couldn't price ("WC"; why on hover / tap) */
+.cno-meth-tag { margin-right: 4px; }
+.lh-meth-tag { margin-left: 6px; margin-right: 0; vertical-align: 1px; }
 #lh-toast > span { white-space: pre-line; }
 
 /* Odds at every book: each book's own fair value (FV column) */
@@ -2449,3 +2448,122 @@ html:not([data-cno-fouc-off]):not(.lh-mobile) layout-body-main-right:has(#Conten
 .cno-mkt-retry { margin-top: 8px; font: 600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0369a1; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 12px; cursor: pointer; }
 .cno-mkt-retry:hover { background: #f0f9ff; }
 html.lh-mobile .cno-mkt-retry { min-height: 36px; padding: 6px 16px; font-size: 14px; }
+
+/* Low book counts in red (setting: Color low book counts): 1 = darkest (at or under the level) ... 5 = lightest */
+td.cno-books-1, td.cno-books-1 * { color: #d42a22 !important; font-weight: 700; }
+td.cno-books-2, td.cno-books-2 * { color: #c54e4a !important; }
+td.cno-books-3, td.cno-books-3 * { color: #be605e !important; }
+td.cno-books-4, td.cno-books-4 * { color: #b77272 !important; }
+td.cno-books-5, td.cno-books-5 * { color: #af8486 !important; }
+.lh-card-nbooks.lh-books-1 { color: #d42a22; border-color: #d42a22; }
+.lh-card-nbooks.lh-books-2 { color: #c54e4a; border-color: #e3a5a3; }
+.lh-card-nbooks.lh-books-3 { color: #be605e; border-color: #e7b6b4; }
+.lh-card-nbooks.lh-books-4 { color: #b77272; border-color: #e6c3c3; }
+.lh-card-nbooks.lh-books-5 { color: #af8486; border-color: #e3cfcf; }
+
+/* Promo row extras (EV Bet Slip and Calc+): "refund" / "reward", Set default / Clear default, UNCOMMON */
+.cno-slip-promo { flex-wrap: wrap; row-gap: 4px; }
+.cno-slip-promo .cno-calc-boost-field input { width: 84px; padding-right: 8px; }
+.cno-promo-suffix { font-size: 13px; color: #64748b; }
+.cno-promo-def { font: 500 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 2px 7px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #475569; cursor: pointer; white-space: nowrap; line-height: 1.5; }
+.cno-promo-def:hover { background: #f1f5f9; color: #0f172a; }
+.cno-promo-uncommon { font: 700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #92400e; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 5px; padding: 1px 6px; white-space: nowrap; cursor: help; letter-spacing: .02em; }
+.lh-promo-row { flex-wrap: wrap; row-gap: 6px; }
+.lh-promo-row .lh-promo-sel { flex: 1 1 0 !important; min-width: 0 !important; max-width: none !important; text-overflow: ellipsis; }
+.lh-promo-row .lh-clearable { flex: 0 0 84px !important; min-width: 0 !important; }
+.lh-promo-row .lh-clearable input { width: 100%; min-width: 0; }
+.lh-promo-extra { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex-basis: 100%; }
+.lh-promo-extra:empty { display: none; }
+
+/* Calc+ (desktop): narrower odds box, wider promo dropdown; bigger title, book button and
+   "Odds at every book" text (the % and liquidity line under the odds stays smaller) */
+.lh-desk-calc .lh-pair:has(.lh-promo-row) { grid-template-columns: minmax(0, 0.6fr) minmax(0, 1.4fr); }
+.lh-desk-calc .lh-pair:has(.lh-odds-pct-row) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+.lh-desk-calc .lh-bet-head .lh-sheet-name { font-size: 1.45rem; line-height: 1.2; }
+.lh-desk-calc .lh-bet-open { font-size: 1.1rem; padding: 10px 18px; }
+.lh-desk-calc .lh-bet-open svg { width: 18px; height: 18px; }
+.lh-desk-calc .lh-bet-mkt .cno-mkt-table { font-size: 0.95rem; }
+.lh-desk-calc .lh-bet-mkt .cno-mkt-table th { font-size: 0.8rem; }
+.lh-desk-calc .lh-bet-mkt .cno-mkt-liq { font-size: 0.72rem; margin-top: 1px; }
+.lh-desk-calc .lh-bet-mkt .cno-mkt-own .cno-mkt-label::after,
+.lh-desk-calc .lh-bet-mkt .cno-mkt-hedge .cno-mkt-label::after { font-size: 0.74rem; }
+
+/* EV Bet Slip: a Caesars parlay CNO can't link (alternate spread/total) */
+.cno-slip-czr-note { margin: 6px 2px 0; font-size: 12px; line-height: 1.35; color: #b45309; }
+.cno-slip-czr-note[hidden] { display: none; }
+.cno-slip-action.cno-off svg { opacity: .5; }
+.cno-slip-actions .cno-slip-action.cno-off, html.lh-mobile .cno-slip-action.cno-off { background: #f1f5f9 !important; border-color: #e2e8f0 !important; color: #94a3b8 !important; cursor: not-allowed; }
+.cno-slip-action.cno-off * { color: #94a3b8 !important; }
+
+/* EV Bet Slip: voids, only while a promo is on (bet-slip-voids.js) */
+.cno-void-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.cno-void-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; line-height: 1.5; padding: 0 6px; border-radius: 4px; background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; white-space: nowrap; cursor: default; }
+.cno-void-wait { color: #94a3b8; font-style: italic; }
+.cno-void-wx { background: #eff6ff; color: #1e40af; border-color: #bfdbfe; }
+.cno-void-inj, .cno-void-sug { background: #fffbeb; color: #92400e; border-color: #fde68a; white-space: normal; }
+.cno-void-out { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+.cno-void-use { white-space: nowrap; font: inherit; font-weight: 600; font-size: 10.5px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; background: #fff; color: inherit; cursor: pointer; line-height: 1.4; }
+.cno-void-use:hover { background: #fef3c7; }
+.cno-void-x { font: inherit; border: none; background: none; color: inherit; cursor: pointer; padding: 0 0 0 2px; opacity: .7; }
+.cno-void-x:hover { opacity: 1; }
+.cno-void-rows { margin: 6px 0 2px; font-size: 12px; color: #475569; display: flex; flex-direction: column; gap: 4px; }
+.cno-void-sum { font-size: 11.5px; color: #64748b; }
+.cno-void-dk { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; font-size: 11.5px; color: #64748b; white-space: nowrap; }
+.cno-void-dk-lbl { font-weight: 600; color: #475569; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cno-void-dk-f { display: inline-flex; align-items: center; gap: 4px; flex: none; cursor: text; }
+.cno-void-in { height: 20px; padding: 0 4px; font-size: 11.5px; text-align: center; border: 1px solid #cbd5e1; border-radius: 4px; box-sizing: border-box; background: #fff; color: #0f172a; }
+.cno-void-in:focus { outline: none; border-color: #60a5fa; box-shadow: 0 0 0 2px rgba(96,165,250,.25); }
+.cno-void-back { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.cno-void-back input { margin: 0; }
+.cno-void-edit { cursor: pointer; }
+.cno-void-edit:hover { border-color: #94a3b8; }
+.cno-void-ov { border-style: dashed; font-weight: 600; }
+.cno-void-editing { cursor: default; padding-right: 4px; }
+.cno-void-in.cno-void-chip-in { width: 38px; height: 17px; font-size: 10.5px; padding: 0 3px; }
+
+/* Phone: the promo dropdown and its amount always share one line (the dropdown gives way); any
+   extras ("refund", Set default, UNCOMMON) go on the line below */
+html.lh-mobile .cno-slip-parlay-left { flex: 1 1 auto; }
+html.lh-mobile .lh-slip-boostrow { min-width: 0; max-width: 100%; }
+html.lh-mobile .lh-slip-boostrow .cno-slip-promo { display: flex; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; column-gap: 6px; }
+html.lh-mobile .lh-slip-boostrow .cno-slip-promo-sel { flex: 1 1 0; min-width: 0; max-width: 136px; padding: 4px 4px; text-overflow: ellipsis; }
+html.lh-mobile .lh-slip-boostrow .cno-slip-promo .cno-calc-boost-field { flex: 0 0 auto; }
+html.lh-mobile .lh-slip-boostrow .cno-slip-promo .cno-calc-boost-field input { width: 64px; padding-right: 6px; }
+html.lh-mobile .lh-slip-boostrow .cno-slip-promo > :not(.cno-slip-promo-sel):not(.cno-calc-boost-field) { order: 2; }
+html.lh-mobile .lh-slip-boostrow .cno-slip-promo:has(> :not(.cno-slip-promo-sel):not(.cno-calc-boost-field))::before { content: ''; order: 1; flex-basis: 100%; height: 0; }
+
+/* ====================================================
+   DEVIG METHOD DROPDOWN (EV Bet Slip beside CNO | Sharps, Calc+ / phone bet sheet, Sharp FV popup)
+   Small and quiet on CNO's method; blue once another is picked
+   ==================================================== */
+select.cno-meth-sel { font-size: 11px; line-height: 1.2; font-weight: 400; color: #64748b; background: transparent; border: 1px solid #e2e8f0; border-radius: 5px; padding: 1px 2px; margin: 0; height: auto; min-height: 0; width: auto; max-width: 124px; box-shadow: none; cursor: pointer; vertical-align: middle; }
+select.cno-meth-sel:hover { border-color: #cbd5e1; color: #334155; }
+select.cno-meth-sel.cno-meth-chg { color: #0369a1; border-color: #7dd3fc; }
+.cno-slip-switch select.cno-meth-sel { margin: 0 2px 0 4px; }
+.lh-evcmp-meth { min-width: 0; display: flex; align-items: center; }
+/* Calc+: the CNO and sharps cards sit side by side, so the dropdown sits just above them, on the right */
+.lh-desk-calc .lh-evcmp { position: relative; margin-top: 30px; }
+.lh-desk-calc .lh-evcmp-head { display: flex; position: absolute; right: 0; top: -25px; padding: 0; margin: 0; border: 0; background: none; box-shadow: none; min-height: 0; }
+.lh-desk-calc .lh-evcmp-head > :not(.lh-evcmp-meth) { display: none; }
+.cno-sharp-foot-meth { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex: 0 0 auto; }
+.cno-sharp-foot:has(.cno-sharp-foot-meth) { flex-wrap: wrap; row-gap: 6px; }
+.cno-sharp-dim { opacity: 0.45; transition: opacity 0.15s; }
+html.lh-mobile select.cno-meth-sel { font-size: 12px; padding: 2px; max-width: 132px; }
+
+/* EV Bet Slip (desktop): "7 pick parlay", the promo and the odds on one line; cno-slip-parlay-2
+   (they don't fit): title and odds on top, the promo under them */
+html:not(.lh-mobile) .cno-slip-parlay-ttl { white-space: nowrap; }
+html:not(.lh-mobile) .cno-slip-parlay-left { gap: 8px; flex-shrink: 0; }
+html:not(.lh-mobile) .cno-slip-parlay:not(.cno-slip-parlay-2) .cno-slip-promo { gap: 5px; }
+html:not(.lh-mobile) .cno-slip-parlay .cno-slip-promo { flex-wrap: nowrap; }
+html:not(.lh-mobile) .cno-slip-parlay .cno-slip-promo-sel { max-width: 116px; padding: 4px 3px; }
+html:not(.lh-mobile) .cno-slip-parlay .cno-slip-promo .cno-calc-boost-field input { width: 54px; padding-right: 6px; }
+html:not(.lh-mobile) .cno-slip-parlay-odds { white-space: nowrap; font-size: 16px; }
+html:not(.lh-mobile) .cno-slip-parlay.cno-slip-parlay-2 { flex-wrap: wrap; row-gap: 8px; }
+html:not(.lh-mobile) .cno-slip-parlay-2 .cno-slip-parlay-left { display: contents; }
+html:not(.lh-mobile) .cno-slip-parlay-2 .cno-slip-parlay-ttl { order: 1; }
+html:not(.lh-mobile) .cno-slip-parlay-2 .cno-slip-parlay-odds { order: 2; margin-left: auto; }
+html:not(.lh-mobile) .cno-slip-parlay-2 .cno-slip-promo { order: 3; flex-basis: 100%; flex-wrap: wrap; }
+html:not(.lh-mobile) .cno-slip-parlay-2 .cno-slip-promo-sel { max-width: none; padding: 4px 6px; }
+html:not(.lh-mobile) .cno-slip-parlay-2 .cno-slip-promo .cno-calc-boost-field input { width: 84px; padding-right: 8px; }
+html:not(.lh-mobile) .cno-slip-parlay-2 .cno-slip-parlay-odds { font-size: 17px; }

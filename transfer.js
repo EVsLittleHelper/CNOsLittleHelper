@@ -521,6 +521,19 @@ document.addEventListener('DOMContentLoaded', () => {
   }));
   if (/import|export|share/i.test(location.hash)) document.querySelector('.tabs button[data-tab="share"]').click();
 
+  // iPhone / iPad: the file picker greys out files whose type it doesn't know, and it doesn't know
+  // .cnolh, so backups couldn't be picked to restore or import. There the picker shows every file
+  // (the file is checked after it's picked). It also needs the box to be on the page, not hidden.
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (/Macintosh/i.test(navigator.userAgent || '') && (navigator.maxTouchPoints || 0) > 1);
+  if (ios) {
+    ['restoreFile', 'importFile'].forEach(id => {
+      const inp = $(id);
+      inp.removeAttribute('accept');
+      inp.hidden = false;
+      inp.style.cssText = 'position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; pointer-events:none;';
+    });
+  }
+
   $('backupBtn').addEventListener('click', doBackup);
   $('restorePick').addEventListener('click', () => $('restoreFile').click());
   $('restoreFile').addEventListener('change', onRestoreFile);

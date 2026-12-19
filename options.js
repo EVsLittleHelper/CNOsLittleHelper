@@ -17,6 +17,9 @@ document.addEventListener('DOMContentLoaded', () => {
     excludePlayerUndersDefault: false,
     hideEvSlipWhenEmpty: false,
     slipDefaultSource: 'cno',
+    deviggerChoice: 'cno',
+    nslOpenMode: 'simple',
+    nslOpenEntry: 'table',
     layoutMode: 'auto',
     phoneHomeRedirect: true,
     phoneCardMenuBtn: false,
@@ -25,10 +28,9 @@ document.addEventListener('DOMContentLoaded', () => {
     discordPingNames: false,
     gameAvgColumn: false,
     dateDaysColor: true,
-    deskCalc: true,
-    pwrFavOn: false,
-    pwrFavStart: -250,
-    pwrFavEnd: -400
+    booksColor: true,
+    booksColorLevel: 3,
+    deskCalc: true
   }, (items) => {
     document.getElementById('enableFilterModernization').checked = items.enableFilterModernization;
     document.getElementById('enablePctBadges').checked = items.enablePctBadges;
@@ -46,6 +48,9 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('excludePlayerUndersDefault').checked = items.excludePlayerUndersDefault;
     document.getElementById('hideEvSlipWhenEmpty').checked = items.hideEvSlipWhenEmpty;
     document.getElementById('slipDefaultSource').value = items.slipDefaultSource === 'sharp' ? 'sharp' : 'cno';
+    document.getElementById('deviggerChoice').value = items.deviggerChoice === 'nsl' ? 'nsl' : 'cno';
+    document.getElementById('nslOpenMode').value = items.nslOpenMode === 'adv' ? 'adv' : 'simple';
+    document.getElementById('nslOpenEntry').value = items.nslOpenEntry === 'text' ? 'text' : 'table';
     document.getElementById('layoutMode').value = items.layoutMode || 'auto';
     document.getElementById('phoneHomeRedirect').checked = items.phoneHomeRedirect !== false;
     document.getElementById('phoneCardMenuBtn').checked = !!items.phoneCardMenuBtn;
@@ -54,10 +59,9 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('discordPingNames').checked = !!items.discordPingNames;
     document.getElementById('gameAvgColumn').checked = !!items.gameAvgColumn;
     document.getElementById('dateDaysColor').checked = items.dateDaysColor !== false;
-    document.getElementById('pwrFavOn').checked = !!items.pwrFavOn;
+    document.getElementById('booksColor').checked = items.booksColor !== false;
+    document.getElementById('booksColorLevel').value = String(items.booksColorLevel);
     document.getElementById('deskCalc').checked = items.deskCalc !== false;
-    document.getElementById('pwrFavStart').value = String(items.pwrFavStart);
-    document.getElementById('pwrFavEnd').value = String(items.pwrFavEnd);
     syncDensityEnabled();
   });
 
@@ -73,6 +77,9 @@ document.addEventListener('DOMContentLoaded', () => {
   densitySelect.addEventListener('change', saveOptions);
   document.getElementById('layoutMode').addEventListener('change', saveOptions);
   document.getElementById('slipDefaultSource').addEventListener('change', saveOptions);
+  document.getElementById('deviggerChoice').addEventListener('change', saveOptions);
+  document.getElementById('nslOpenMode').addEventListener('change', saveOptions);
+  document.getElementById('nslOpenEntry').addEventListener('change', saveOptions);
   document.getElementById('discordChannelUrl').addEventListener('change', saveOptions);
   document.getElementById('modernizeMainTables').addEventListener('change', syncDensityEnabled);
 
@@ -113,6 +120,8 @@ document.addEventListener('DOMContentLoaded', () => {
     lhOpenExtPage('sharp-books.html');
   });
 
+  document.getElementById('openDevigPlus').addEventListener('click', () => lhOpenExtPage('devig-plus.html'));
+
   document.getElementById('requestFeature').addEventListener('click', () => openFeedbackEmail('feature'));
   document.getElementById('reportBug').addEventListener('click', () => openFeedbackEmail('bug'));
   document.getElementById('sendProblemReport').addEventListener('click', cnoSendProblemReportFromSettings);
@@ -136,6 +145,9 @@ function saveOptions() {
     excludePlayerUndersDefault: document.getElementById('excludePlayerUndersDefault').checked,
     hideEvSlipWhenEmpty: document.getElementById('hideEvSlipWhenEmpty').checked,
     slipDefaultSource: document.getElementById('slipDefaultSource').value,
+    deviggerChoice: document.getElementById('deviggerChoice').value,
+    nslOpenMode: document.getElementById('nslOpenMode').value,
+    nslOpenEntry: document.getElementById('nslOpenEntry').value,
     layoutMode: document.getElementById('layoutMode').value,
     phoneHomeRedirect: document.getElementById('phoneHomeRedirect').checked,
     phoneCardMenuBtn: document.getElementById('phoneCardMenuBtn').checked,
@@ -144,15 +156,11 @@ function saveOptions() {
     discordPingNames: document.getElementById('discordPingNames').checked,
     gameAvgColumn: document.getElementById('gameAvgColumn').checked,
     dateDaysColor: document.getElementById('dateDaysColor').checked,
-    pwrFavOn: document.getElementById('pwrFavOn').checked,
-    deskCalc: document.getElementById('deskCalc').checked,
-    pwrFavStart: cnoReadFavOdds('pwrFavStart', -250),
-    pwrFavEnd: cnoReadFavOdds('pwrFavEnd', -400)
+    booksColor: document.getElementById('booksColor').checked,
+    booksColorLevel: (() => { const n = parseInt(document.getElementById('booksColorLevel').value, 10); return n >= 1 && n <= 99 ? n : 3; })(),
+    deskCalc: document.getElementById('deskCalc').checked
   };
-  // The end point must be a heavier favorite than the start point
-  if (settings.pwrFavEnd > settings.pwrFavStart) [settings.pwrFavStart, settings.pwrFavEnd] = [settings.pwrFavEnd, settings.pwrFavStart];
-  document.getElementById('pwrFavStart').value = String(settings.pwrFavStart);
-  document.getElementById('pwrFavEnd').value = String(settings.pwrFavEnd);
+  document.getElementById('booksColorLevel').value = String(settings.booksColorLevel);
 
   chrome.storage.local.set(settings, () => {
     const status = document.getElementById('status');
@@ -566,14 +574,8 @@ function syncDensityEnabled() {
 }
 
 
-// Favorite odds typed in Settings ("250" or "-250" -> -250); anything else keeps the default
-function cnoReadFavOdds(id, def) {
-  const n = parseFloat(String(document.getElementById(id).value).replace(/[^0-9.-]/g, ''));
-  if (!isFinite(n) || Math.abs(n) < 100) return def;
-  return -Math.round(Math.abs(n));
-}
 document.addEventListener('DOMContentLoaded', () => {
-  ['pwrFavStart', 'pwrFavEnd'].forEach(id => {
+  ['booksColorLevel'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener('click', (e) => e.stopPropagation()); // inside the setting's <label>

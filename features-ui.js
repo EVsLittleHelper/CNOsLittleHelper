@@ -299,7 +299,8 @@ function updateDeviggerLink(popup) {
       promoType: hitEl ? textOf('EVTab_Type') : '', promoEv: hitEl ? textOf('EVTab_EVPercentage') : '',
       reward: hitEl ? textOf('EVTab_Reward') : '',
       event: textOf('EventName'), market: textOf('_Market'), betName: textOf('BetName'), dateText: cnoCalcPopupDate(textOf('_Date')),
-      book: textOf('SportsbookSite').replace(/\s*\([^)]*\)\s*$/, '')
+      book: textOf('SportsbookSite').replace(/\s*\([^)]*\)\s*$/, ''),
+      sport: textOf('_Sport'), league: textOf('_League')
     });
   }
 }
@@ -2249,101 +2250,87 @@ function processDateDaysColor() {
 
 
 // ====================================================
-// CNO'S DEVIGGER PAGE: "Use power for favorites" (setting: Power method for heavy favorites)
-// Checked: each plain leg in Leg Odds (e.g. -620/+450) whose favorite side is past the start
-// point is replaced by its power-adjusted fair odds (one no-vig price). Unchecked: the legs come
-// back as they were. Press Calculate after. Lines with high vig fade out (none from 8%).
+// RESULTS TABLES: LOW BOOK COUNTS IN RED ("Color low book counts")
+// The Books column: darkest red at or under the setting (default 3), lighter for each book above,
+// plain from 5 above.
 // ====================================================
-const CNO_DV_PWR_KEY = 'cno_dv_pwr'; // sessionStorage: { on, original, changed } (kept through Calculate)
-function cnoDvPwrState() { try { return JSON.parse(sessionStorage.getItem(CNO_DV_PWR_KEY) || 'null') || {}; } catch (e) { return {}; } }
-function cnoDvPwrSave(st) { try { sessionStorage.setItem(CNO_DV_PWR_KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } }
-// Split on commas that aren't inside brackets (AVG(...) holds commas)
-function cnoDvSplitLegs(text) {
-  const out = []; let depth = 0, cur = '';
-  for (const ch of text) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth = Math.max(0, depth - 1);
-    if (ch === ',' && !depth) { out.push(cur); cur = ''; } else cur += ch;
-  }
-  out.push(cur);
-  return out;
-}
-function cnoDvPowerLegs(value) {
-  const cut = value.indexOf('//');
-  const legsPart = cut === -1 ? value : value.slice(0, cut);
-  const comment = cut === -1 ? '' : value.slice(cut);
-  const notes = [];
-  const legs = cnoDvSplitLegs(legsPart).map((raw, i) => {
-    const t = raw.trim();
-    if (!/^[+-]?\d+(\.\d+)?(\/[+-]?\d+(\.\d+)?){1,2}$/.test(t)) return raw;
-    const probs = t.split('/').map(cnoAmericanToProb);
-    if (probs.some(p => !(p > 0 && p < 1))) return raw;
-    const vig = probs.reduce((a, b) => a + b, 0) - 1;
-    const wc = cnoDevigLocal(probs, 'worstcase')[0];
-    const pw = cnoDevigLocal(probs, 'power')[0];
-    const share = cnoPwrShare(wc, vig > 0 ? vig : 0);
-    const b = cnoPwrBlend(wc, pw, vig);
-    if (!b || !(b.share > 0)) {
-      if (share && share.oddsW > 0 && share.vigW === 0) notes.push(`leg ${i + 1}: vig ${(vig * 100).toFixed(1)}%, too high`);
-      return raw;
-    }
-    notes.push(`leg ${i + 1} (${Math.round(b.share * 100)}% power)`);
-    return raw.replace(t, cnoExactAmerican(b.p).replace(/\.00$/, ''));
+function processBooksColor() {
+  const strip = (td) => { if (/\bcno-books-\d\b/.test(td.className)) td.className = td.className.replace(/\s*\bcno-books-\d\b/g, ''); };
+  document.querySelectorAll('table').forEach(table => {
+    if (table.closest('#lh-app')) return;
+    const heads = Array.from(cnoHeadThs(table));
+    const col = heads.findIndex(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase() === 'books');
+    if (col === -1 || !table.tBodies[0]) return;
+    Array.from(table.tBodies[0].rows).forEach(tr => {
+      if (tr.classList.contains('footable-row-detail')) return;
+      const td = tr.cells[col];
+      if (!td) return;
+      const lv = cnoBooksLevel(parseInt(td.textContent.replace(/[^0-9]/g, ''), 10));
+      const want = lv ? `cno-books-${lv}` : '';
+      if (want && td.classList.contains(want)) return;
+      strip(td);
+      if (want) td.classList.add(want);
+    });
   });
-  return { value: legs.join(',') + (comment ? (legs.length && !/\s$/.test(legs[legs.length - 1]) ? ' ' : '') + comment : ''), notes };
 }
-function processDeviggerPowerBox() {
-  if (!/crazyninjamike\.com$/i.test(location.hostname) || !/sportsbook_devigger\.aspx$/i.test(location.pathname)) return;
-  const input = document.getElementById('TextBoxLegOdds');
-  if (!input) return;
-  let box = document.getElementById('cno-dv-pwr');
-  if (!cnoPwrSettings().on) { if (box) box.remove(); return; }
-  if (box) return;
-  box = document.createElement('div');
-  box.id = 'cno-dv-pwr';
-  box.style.cssText = 'margin:6px 0 4px; font-size:13px; display:flex; align-items:center; gap:7px; flex-wrap:wrap;';
-  const cb = document.createElement('input');
-  cb.type = 'checkbox';
-  cb.id = 'cno-dv-pwr-cb';
-  const lbl = document.createElement('label');
-  lbl.htmlFor = cb.id;
-  lbl.textContent = 'Use power for favorites';
-  const link = document.createElement('a');
-  link.href = '#';
-  link.textContent = 'settings';
-  link.style.cssText = 'font-size:12px;';
-  link.title = "CNO's Little Helper: where the power blend starts and ends";
-  link.addEventListener('click', (e) => {
-    e.preventDefault();
-    try { chrome.runtime.sendMessage({ type: 'cno-open-options', section: 'devig' }); } catch (err) { /* ignore */ }
-  });
-  const note = document.createElement('div');
-  note.style.cssText = 'flex-basis:100%; font-size:12px; color:#64748b;';
-  box.append(cb, lbl, link, note);
-  input.insertAdjacentElement('afterend', box);
 
-  const st = cnoDvPwrState();
-  cb.checked = !!st.on;
-  if (st.on) note.textContent = st.changed ? `${st.changed} Unchecking restores the original legs.` : 'No legs qualify.';
-  cb.addEventListener('change', () => {
-    if (cb.checked) {
-      const original = input.value;
-      const r = cnoDvPowerLegs(original);
-      const changedNotes = r.notes.filter(n => /power\)$/.test(n));
-      input.value = r.value;
-      const txt = changedNotes.length
-        ? `${changedNotes.length} leg${changedNotes.length === 1 ? '' : 's'} changed: ${changedNotes.join(', ')}. Press Calculate.`
-        : 'No legs qualify (none past your start point, or the vig is too high).';
-      const skipped = r.notes.filter(n => /too high$/.test(n));
-      note.textContent = txt + (skipped.length ? ` Not changed: ${skipped.join(', ')}.` : '');
-      cnoDvPwrSave({ on: true, original, applied: r.value, changed: changedNotes.length ? `${changedNotes.length} leg${changedNotes.length === 1 ? '' : 's'} power-adjusted.` : '' });
-    } else {
-      const prev = cnoDvPwrState();
-      if (prev.original !== undefined && input.value === prev.applied) {
-        input.value = prev.original;
-        note.textContent = 'Original legs restored. Press Calculate.';
-      } else note.textContent = 'Leg Odds was edited since, so it was left as it is.';
-      cnoDvPwrSave({ on: false });
+// A Devigger link from the NSL Devigger (Not So Little Devigger), the EV Bet Slip, Calc+ or a Sharp FV popup can name a method
+// (DevigMethod=power; probit isn't one of CNO's, so it's left alone). CNO's own links don't carry one,
+// so tick it and calculate once. CNO remembers the last method in its own cookie, so afterwards a
+// quiet background calculation with the method that was ticked before puts CNO's default back;
+// the page keeps showing the linked method's numbers.
+function processDeviggerMethodParam() {
+  if (!/crazyninjamike\.com$/i.test(location.hostname) || !/sportsbook_devigger\.aspx$/i.test(location.pathname)) return;
+  const m = location.search.match(/[?&]DevigMethod=(multiplicative|additive|power|shin|worstcase)(?=&|$)/i);
+  if (!m) return;
+  const want = m[1].toLowerCase();
+  const form = document.getElementById('form1');
+  const btn = document.getElementById('ButtonCalculate');
+  const radios = Array.from(document.querySelectorAll('input[name="RadioButtonListDevigMethod"]'));
+  if (!form || !btn || !radios.length || form.dataset.lhMethod) return;
+  form.dataset.lhMethod = '1';
+  const KEY = 'lh_dv_method';
+  let st = null;
+  try { st = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { /* ignore */ }
+  // After CNO's postback the address comes back with lowercase escapes (%2f), so compare decoded
+  const same = (u) => { try { return decodeURIComponent(u).toLowerCase(); } catch (e) { return String(u).toLowerCase(); } };
+  if (st && same(st.href) !== same(location.href)) st = null;
+  const label = (v) => ({ multiplicative: 'Multiplicative', additive: 'Additive', power: 'Power', shin: 'Shin', worstcase: 'Worst-case', weightedaverage: 'Weighted average', showall: 'Show all' }[v] || v);
+  const note = (text) => {
+    let el = document.getElementById('cno-dv-method');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'cno-dv-method';
+      el.style.cssText = 'margin:4px 0; font-size:12px; color:#64748b;';
+      const list = document.getElementById('RadioButtonListDevigMethod');
+      if (list) list.insertAdjacentElement('afterend', el); else return;
     }
-  });
+    el.textContent = text;
+  };
+  const checked = radios.find((r) => r.checked);
+  const now = checked ? checked.value : '';
+  if (!st) {
+    // First load of this link: tick the method and calculate (once per link in this tab)
+    if (now === want) return;
+    const target = radios.find((r) => r.value === want);
+    if (!target) return;
+    try { sessionStorage.setItem(KEY, JSON.stringify({ href: location.href, orig: now, phase: 'applied' })); } catch (e) { return; }
+    target.checked = true;
+    btn.click();
+    return;
+  }
+  if (st.phase === 'applied') {
+    try { sessionStorage.setItem(KEY, JSON.stringify(Object.assign({}, st, { phase: 'done' }))); } catch (e) { /* ignore */ }
+    note(`CNO's Little Helper: ${label(want)} from the link. Your default on CNO stays ${label(st.orig)}.`);
+    if (!st.orig || st.orig === want) return;
+    // Put CNO's remembered method back with the same form, so nothing else in its settings changes
+    try {
+      const fd = new FormData(form);
+      fd.set('RadioButtonListDevigMethod', st.orig);
+      fd.set('ButtonCalculate', btn.value || 'Calculate');
+      const f = (typeof content !== 'undefined' && content.fetch) ? content.fetch : fetch; // Firefox: as the page
+      f(form.action, { method: 'POST', body: fd, credentials: 'include' }).catch(() => {});
+    } catch (e) { /* ignore */ }
+  }
 }
+

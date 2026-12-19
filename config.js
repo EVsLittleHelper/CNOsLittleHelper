@@ -4,6 +4,8 @@ try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('config'); } catch 
 // IMMEDIATE FOUC PREVENTION (TOP-LEVEL INJECTION)
 // ====================================================
 (function injectEarlyFoucStyles() {
+  // CNO's pages only (config.js is also loaded by the extension's own pages and the web Devigger)
+  if (!/(^|\.)crazyninja(odds|mike)\.com$/i.test(location.hostname)) return;
   if (document.getElementById('cno-fouc-style')) return;
   const style = document.createElement('style');
   style.id = 'cno-fouc-style';
@@ -49,6 +51,14 @@ try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('config'); } catch 
 // Set a property only when the value changes. Writing the same value again still counts as a page
 // change (the browser re-checks styles, observers fire), and much of the extension runs every
 // half second.
+// Low book counts in red: 1 (darkest, at or under the setting) to 5 (lightest, 4 above it), 0 = none
+function cnoBooksLevel(n) {
+  const s = typeof userSettings !== 'undefined' ? userSettings : {};
+  if (s.booksColor === false || !(n > 0)) return 0;
+  const lv = parseInt(s.booksColorLevel, 10) > 0 ? parseInt(s.booksColorLevel, 10) : 3;
+  const step = n - lv; // 0 or less: darkest
+  return step <= 0 ? 1 : step <= 4 ? step + 1 : 0;
+}
 function cnoSetIf(el, prop, value) { if (el && el[prop] !== value) el[prop] = value; }
 // The phone layout's app screen covers CNO's table (Positive EV, the hedge and promo pages): the
 // table's desktop hover buttons (filter icons, QR, Devigger) would never be seen, so skip them
@@ -117,14 +127,16 @@ const CNO_USER_SETTING_DEFAULTS = {
   discordOpenOnDesktop: false,
   gameAvgColumn: false,
   dateDaysColor: true,
+  booksColor: true,                    // low book counts in red (results tables and phone cards)
+  booksColorLevel: 3,                  //   darkest red at this many books or fewer, lightest 4 above
   deskCalc: true,                      // desktop: Calc opens the extension's calc popup
-  pwrFavOn: false,                     // power method for heavy favorites (blended in from worst-case)
-  pwrFavStart: -250,                   //   blend starts once the worst-case fair odds pass this
-  pwrFavEnd: -400,                     //   all power from here on                 // results tables and phone cards: game dates redder for each day out                // game pages: an "Avg" column (average of the books' odds, by implied probability)
   discordPingNames: false,             // Copy for Discord: use each book's ping name (below) instead of its name
   discordPings: {},                    // { CZR: '@CZRPromos', ... } by sportsbook short code
   useClassicFilterView: false,          // Switch to Classic / Enhanced View (was in the site's localStorage)
   enableRightClickDevig: true,          // game page right-click devig checkbox (was in the site's localStorage)
+  deviggerChoice: 'cno',                // which Devigger opens a bet (links, buttons, Discord posts): 'cno' (CNO's) or 'nsl' (the NSL Devigger)
+  nslOpenMode: 'simple',                // the NSL Devigger opens in 'simple' or 'adv' (a bet with correlation opens in Advanced anyway)
+  nslOpenEntry: 'table',                //   and in 'table' or 'text' entry (also the NSL links in Discord posts)
   excludePlayerUndersByPage: {}         // { 'positive-ev': true|false } (was in the site's localStorage)
 };
 
@@ -286,11 +298,16 @@ function refreshUserSettings(callback) {
 // iPhone only hands a link to the book's app when the navigation comes straight from the tap. A
 // book link opened in a new tab got stuck on CNO's forwarding page ("Object moved to here") until
 // refreshed, so there book links open in the same tab (the app opens; without it, the book's site
-// does and Back returns to CNO). Orion asks for desktop sites, so a touch "Mac" counts too.
+// does and Back returns to CNO). Orion asks for desktop sites (a Mac, even a Firefox-on-Mac user
+// agent), so a Mac with a touch screen counts too (Macs have none): touch points, a coarse
+// pointer, touch events or iOS's own navigator.standalone.
 function cnoIsIos() {
   try {
     const ua = navigator.userAgent || '';
-    return /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+    if (/iPhone|iPad|iPod/i.test(ua) || /iPhone|iPad|iPod/i.test(navigator.platform || '')) return true;
+    if (/Android/i.test(ua) || !/Mac/i.test(ua + ' ' + (navigator.platform || ''))) return false;
+    const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    return (navigator.maxTouchPoints || 0) > 1 || coarse || 'ontouchend' in document || typeof navigator.standalone === 'boolean';
   } catch (e) { return false; }
 }
 function cnoIsBookUrl(href) { return /\/site\/redirect\/deeplink\.aspx/i.test(String(href || '')); }
@@ -306,10 +323,111 @@ try {
       if (e.defaultPrevented || e.button !== 0 || !cnoIsIos()) return;
       const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
       if (!a || (a.target || '').toLowerCase() !== '_blank') return;
-      if (!cnoIsBookUrl(a.href) && !a.classList.contains('lh-bet-open') && !a.closest('.cno-slip-actions-main')) return;
+      // (the phone slip moves its "Open at" button out of .cno-slip-actions-main: lh-slip-open)
+      if (!cnoIsBookUrl(a.href) && !a.classList.contains('lh-bet-open') && !a.classList.contains('lh-slip-open') && !a.closest('.cno-slip-actions-main')) return;
       e.preventDefault();
       location.href = a.href;
     }, true);
+  }
+} catch (e) { /* ignore */ }
+
+// ====================================================
+// DEVIGGER CHOICE: CNO's Devigger or the NSL Devigger (Settings > Devigger for bet links)
+// With the NSL Devigger chosen, anything on CNO's pages that opens a bet in CNO's Devigger (the
+// extension's buttons and CNO's own links) opens the extension's NSL Devigger page with the same
+// bet instead, and the Discord copies link the website's NSL Devigger (anyone can open that). The
+// NSL page reads CNO's Devigger parameters (LegOdds, FinalOdds, DevigMethod, ...).
+// ====================================================
+const CNO_DEVIGGER_URL_RE = /^https?:\/\/(?:www\.)?crazyninjamike\.com\/Public\/sportsbooks\/sportsbook_devigger\.aspx\?(.+)$/i;
+function cnoUseNsl() {
+  return typeof userSettings !== 'undefined' && !!userSettings && userSettings.deviggerChoice === 'nsl';
+}
+// How the NSL Devigger opens (Settings): "&entry=table" and, for Advanced, "&mode=adv" (Simple is
+// left out: a bet with correlation then still opens in Advanced, so its numbers match CNO's)
+function cnoNslOpenParams() {
+  const s = typeof userSettings !== 'undefined' && userSettings ? userSettings : {};
+  return `&entry=${s.nslOpenEntry === 'text' ? 'text' : 'table'}${s.nslOpenMode === 'adv' ? '&mode=adv' : ''}`;
+}
+// A CNO Devigger link with a bet in it -> its "?..." for the NSL Devigger (else null)
+function cnoNslQuery(url) {
+  const m = String(url || '').match(CNO_DEVIGGER_URL_RE);
+  if (!m || !/(?:^|&)LegOdds=/i.test(m[1])) return null;
+  // NslLegOdds: legs the NSL Devigger works out itself (probit on the sharp books' own odds), where
+  // CNO's Devigger was sent the worked-out price
+  let q = m[1];
+  if (/(?:^|&)NslLegOdds=/i.test(q)) {
+    try {
+      const p = new URLSearchParams(q);
+      p.set('LegOdds', p.get('NslLegOdds'));
+      p.delete('NslLegOdds');
+      q = p.toString();
+    } catch (e) { /* keep it as it is */ }
+  }
+  return `?${q}${cnoNslOpenParams()}`;
+}
+// For Discord: the website's NSL Devigger when it's chosen (a short link: …/d?odds=…&bet=…, the
+// characters a link can carry left as they are, odds without "+"), else the link as it is
+function cnoDeviggerShareUrl(url) {
+  const m = cnoUseNsl() && String(url || '').match(CNO_DEVIGGER_URL_RE);
+  if (!m || !/(?:^|&)LegOdds=/i.test(m[1])) return url;
+  let p;
+  try { p = new URLSearchParams(m[1]); } catch (e) { return url; }
+  // No "%" or "#" in the link: an app passing it on can encode it again and garble it ("%23" ->
+  // "%2523"), so "%" goes as _PCT_ (the NSL Devigger reads it) and "#=" (all legs) as the leg count
+  const get = (k) => String(p.get(k) || '').trim();
+  const val = (v) => encodeURIComponent(String(v).replace(/%/g, '_PCT_')).replace(/%20/g, '+')
+    .replace(/%(2F|3A|2C|28|29|5E|7C|3D|3B|40|2A)/gi, (m0, h) => String.fromCharCode(parseInt(h, 16)));
+  // Odds lose their "+" in the description too ("PN +109" -> "PN 109"): a "+" would go as %2B
+  const noPlus = (t) => t.replace(/(^|[\/,\s(:=;|^#])\+(?=\d)/g, '$1');
+  // NslLegOdds: legs the NSL Devigger works out itself (probit on the sharp books' own odds), where
+  // CNO's Devigger was sent the worked-out price
+  const q = [`odds=${val(noPlus(get('NslLegOdds') || get('LegOdds')))}`];
+  const legN = (() => {
+    const o = get('LegOdds').split('//')[0];
+    if (!o.trim()) return 0;
+    let d = 0, n = 1;
+    for (const ch of o) { if (ch === '(') d++; else if (ch === ')') d--; else if (ch === ',' && d === 0) n++; }
+    return n;
+  })();
+  let fin = get('FinalOdds');
+  if (legN) fin = fin.replace(/(^|;)\s*#\s*=/g, `$1${legN}=`);
+  if (fin) q.push(`bet=${val(/=/.test(fin) ? fin : noPlus(fin))}`);
+  if (get('Correlation_Bool') === '1' && get('Correlation_Text')) q.push(`cr=${val(get('Correlation_Text'))}`);
+  if (get('Boost_Bool') === '1' && get('Boost_Text')) { q.push(`bo=${val(get('Boost_Text'))}`); if (get('Boost_Type') === '1') q.push('bf=1'); }
+  const letter = { multiplicative: 'm', additive: 'a', power: 'p', shin: 's', probit: 'pr' }[get('DevigMethod').toLowerCase()];
+  if (letter) q.push(`m=${letter}`);
+  // The EV Bet Slip's voids (NSL names): Void odds, the promo rule and its minimums, the boxes
+  ['v', 'k', 'ml', 'mo', 'pb', 'r'].forEach((k) => { const v = get(k); if (v) q.push(`${k}=${val(v)}`); });
+  const s = typeof userSettings !== 'undefined' && userSettings ? userSettings : {};
+  q.push(`e=${s.nslOpenEntry === 'text' ? 'x' : 't'}`);
+  if (s.nslOpenMode === 'adv' || get('o') === 'a') q.push('o=a');
+  return `${CNO_LH_SITE_URL}d?${q.join('&')}`;
+}
+function cnoOpenNsl(query, active) {
+  try { chrome.runtime.sendMessage({ type: 'cno-open-devig-plus', query, active: active !== false }); } catch (e) { /* ignore */ }
+}
+try {
+  if (/(^|\.)crazyninja(odds|mike)\.com$/i.test(location.hostname)) {
+    // The extension's own buttons (window.open, in the extension's scripts only)
+    const lhOpen = window.open;
+    window.open = function (url, ...rest) {
+      const q = cnoUseNsl() && cnoNslQuery(url);
+      if (q) { cnoOpenNsl(q, true); return null; }
+      return lhOpen.call(window, url, ...rest);
+    };
+    // Links (the extension's and CNO's): a click, a middle-click or Ctrl/Cmd-click (a background tab)
+    const onLink = (e) => {
+      if (!cnoUseNsl() || e.defaultPrevented) return;
+      if (e.type === 'click' ? e.button !== 0 : e.button !== 1) return;
+      const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      const q = a && cnoNslQuery(a.href);
+      if (!q) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      cnoOpenNsl(q, !(e.button === 1 || e.ctrlKey || e.metaKey));
+    };
+    document.addEventListener('click', onLink, true);
+    document.addEventListener('auxclick', onLink, true);
   }
 } catch (e) { /* ignore */ }
 
@@ -607,7 +725,7 @@ const CNO_BOOKS_SHEET_ORIGIN = 'https://docs.google.com/spreadsheets/d/e/2PACX-1
 // Google sends a published sheet from googleusercontent.com (docs.google.com forwards there).
 // Firefox on Android blocked that step ("NetworkError") without access to it; it's optional, asked
 // for only when reading the sheet fails.
-const CNO_SHEETS_CONTENT_ORIGIN = 'https://*.googleusercontent.com/*';
+const CNO_SHEETS_CONTENT_ORIGIN = 'https://*.googleusercontent.com/pub/*'; // published sheets only (doc-XX-XX-sheets.../pub/...)
 
 function isBookShown(book, visibility) {
   return (visibility && typeof visibility[book.shortCode] === 'boolean') ? visibility[book.shortCode] : book.showByDefault;
@@ -1009,6 +1127,52 @@ function cnoFindSharpSet(config, sport, league, market) {
 
 // Where "Generated by CNO's Little Helper" links (the Discord copies)
 const CNO_LH_SITE_URL = 'https://cnoslittlehelper.pages.dev/';
+// The Discord copies' last line: "CNO's Little Helper Mobile" when copied in the phone layout
+// ----------------------------------------------------
+// Discord's message limit: a post longer than this is cut down in steps until it fits:
+// 1) the Devigger link notes ("// MIA @ BUF ML ...") on the CNO comparison line, 2) the same notes on
+// View/Edit Devig, 3) player first names to initials ("J. Cook"), 4) the game time on each leg
+// (the day stays). Still too long: copied as is. build(opts) makes the post; a post that doesn't
+// read opts (single bets) just gets steps 1 and 2.
+// ----------------------------------------------------
+const CNO_DISCORD_MAX = 2000;
+function cnoDiscordStripNotes(text, onlyComparison) {
+  // LegOdds=-136%2C%2B148%20%20%20%20%20%2F%2F%20MIA%20%40%20BUF... -> LegOdds=-136%2C%2B148
+  // The NSL Devigger's short links too: odds=-136,148+++//+MIA... and l= (a name after each leg)
+  const cut = (v) => v.replace(/(?:\+|%20)*(?:%2F%2F|\/\/).*?(?=%0A|$)/gi, '').replace(/(?:\+|%20)+(?=%0A|$)/gi, '');
+  const strip = (line) => line
+    .replace(/(LegOdds=)([^&>\s)]*)/gi, (m, k, v) => k + v.replace(/(?:\+|%20)*%2F%2F.*$/i, '').replace(/(?:\+|%20)+$/i, ''))
+    .replace(/([?&](?:odds|l|legs)=)([^&>\s]*)/g, (m, k, v) => k + cut(v));
+  return String(text).split('\n').map(l => (!onlyComparison || /Comparison:/.test(l) ? strip(l) : l)).join('\n');
+}
+function cnoDiscordFit(build) {
+  const steps = [
+    { },
+    { cnoNotes: true },
+    { cnoNotes: true, devigNotes: true },
+    { cnoNotes: true, devigNotes: true, initials: true },
+    { cnoNotes: true, devigNotes: true, initials: true, noTime: true }
+  ];
+  let text = '';
+  for (const o of steps) {
+    text = build(o);
+    if (!text) return text;
+    if (o.devigNotes) text = cnoDiscordStripNotes(text, false);
+    else if (o.cnoNotes) text = cnoDiscordStripNotes(text, true);
+    if (text.length <= CNO_DISCORD_MAX) return text;
+  }
+  return text; // gave up: the shortest version
+}
+// "James Cook" -> "J. Cook" (player props only; the caller checks the market)
+function cnoShareInitial(name) {
+  return String(name || '').replace(/^([A-Z])[A-Za-z'’-]+(?=\s+[A-Z])/, '$1.');
+}
+
+function cnoShareGeneratedLine() {
+  let mobile = false;
+  try { mobile = document.documentElement.classList.contains('lh-mobile'); } catch (e) { /* ignore */ }
+  return `-# Generated by [CNO's Little Helper${mobile ? ' Mobile' : ''}](<${CNO_LH_SITE_URL}>)`;
+}
 
 const CNO_ICON_PATHS = {
   apply: '<path d="M5 19l2.8-7.4A1 1 0 0 1 8.7 11H21a1 1 0 0 1 1 1.2l-1 5.2A2 2 0 0 1 19 19H5zM5 19a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v2"/>',
@@ -1077,8 +1241,14 @@ const CNO_BACKUP_HELPER_EXTRA_KEYS = [
   'cno_game_liq_threshold',  // game page: liquidity highlight
   'cno_default_boost',       // Odds Boost: default amount for each boost type
   'cno_default_min_liq',     // Arbitrage / Low Hold: default Minimum Liquidity for each page
-  'sharpShowBetSize'         // Sharp FV popup: show / hide bet size
+  'sharpShowBetSize',        // Sharp FV popup: show / hide bet size
+  'cno_promo_defaults',      // EV Bet Slip / Calc+: default Risk-free, Bet & Get and Win & Get amounts
+  'cno_nsl_custom_worst',    // NSL Devigger: methods in your custom worst-case
+  'cno_nsl_book_size',       // NSL Devigger: your Book size (bankroll and Kelly multiplier)
+  'cno_nsl_single_entry',    // NSL Devigger: single text entry for sharps and book odds (on / off)
+  'nslPostEmoji'             // NSL Devigger: emojis in the Discord post (on / off)
 ];
+const CNO_PROMO_DEFAULTS_KEY = 'cno_promo_defaults';
 const CNO_BACKUP_FILTERS_KEY = 'cno_saved_filters';
 const CNO_BACKUP_SHARP_KEY = 'sharpBookConfig';
 const CNO_STORAGE_NOT_BACKED_UP = [
@@ -1093,7 +1263,8 @@ const CNO_STORAGE_NOT_BACKED_UP = [
   'lh_tip_tour',   // phone layout: the first-visit tour was seen
   'cno_sharp_defaults_offered', 'cno_sharp_defaults_added', // default sharp sets already offered / last batch added on update
   'lh_tip_longpress', // phone layout: the long-press tip was shown
-  'cno_diag_last' // the last problem report from a CNO page (Settings: Send Problem Report)
+  'cno_diag_last', // the last problem report from a CNO page (Settings: Send Problem Report)
+  'devigPlusEntryMode' // NSL Devigger: Text or Table entry, last used
 ];
 
 function cnoBackupHelperKeys() {
@@ -1528,13 +1699,72 @@ try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('config end'); } ca
 
 
 // ====================================================
-// DEVIG MATH (on the device) + POWER METHOD FOR HEAVY FAVORITES
-// The four methods match CNO's devigger (checked on 300+ lines and 50 parlays, Dec 2026).
+// DEVIG MATH (on the device) + THE DEVIG METHOD SWITCH
+// The four methods match CNO's devigger (checked on 300+ lines and 50 parlays, Dec 2026); probit
+// matches the NSL Devigger's.
 // probs: each side's implied chance (with vig); returns each side's fair chance.
 // ====================================================
 function cnoDevigBisect(f, lo, hi) {
   for (let i = 0; i < 200; i++) { const m = (lo + hi) / 2; if ((f(lo) > 0) === (f(m) > 0)) lo = m; else hi = m; }
   return (lo + hi) / 2;
+}
+function cnoDvErfc(x) {
+  // W. J. Cody's rational approximations (as in many libms), accurate to ~1e-16 relative
+  const ax = Math.abs(x);
+  let res;
+  if (ax < 0.5) {
+    const t = x * x;
+    const p = [3.16112374387056560e00, 1.13864154151050156e02, 3.77485237685302021e02, 3.20937758913846947e03, 1.85777706184603153e-1];
+    const q = [2.36012909523441209e01, 2.44024637934444173e02, 1.28261652607737228e03, 2.84423683343917062e03];
+    let num = p[4] * t, den = t;
+    for (let i = 0; i < 3; i++) { num = (num + p[i]) * t; den = (den + q[i]) * t; }
+    const erf = x * (num + p[3]) / (den + q[3]);
+    return 1 - erf;
+  } else if (ax < 4) {
+    const c = [5.64188496988670089e-1, 8.88314979438837594e00, 6.61191906371416295e01, 2.98635138197400131e02, 8.81952221241769090e02, 1.71204761263407058e03, 2.05107837782607147e03, 1.23033935479799725e03, 2.15311535474403846e-8];
+    const d = [1.57449261107098347e01, 1.17693950891312499e02, 5.37181101862009858e02, 1.62138957456669019e03, 3.29079923573345963e03, 4.36261909014324716e03, 3.43936767414372164e03, 1.23033935480374942e03];
+    let num = c[8] * ax, den = ax;
+    for (let i = 0; i < 7; i++) { num = (num + c[i]) * ax; den = (den + d[i]) * ax; }
+    res = (num + c[7]) / (den + d[7]);
+  } else {
+    const p = [3.05326634961232344e-1, 3.60344899949804439e-1, 1.25781726111229246e-1, 1.60837851487422766e-2, 6.58749161529837803e-4, 1.63153871373020978e-2];
+    const q = [2.56852019228982242e00, 1.87295284992346725e00, 5.27905102951428412e-1, 6.05183413124413191e-2, 2.33520497626869185e-3];
+    const z = 1 / (ax * ax);
+    let num = p[5] * z, den = z;
+    for (let i = 0; i < 4; i++) { num = (num + p[i]) * z; den = (den + q[i]) * z; }
+    res = z * (num + p[4]) / (den + q[4]);
+    res = (1 / Math.sqrt(Math.PI) - res) / ax;
+  }
+  // multiply by exp(-x^2) carefully
+  const xsq = Math.trunc(ax * 16) / 16;
+  const del = (ax - xsq) * (ax + xsq);
+  res = Math.exp(-xsq * xsq) * Math.exp(-del) * res;
+  return x < 0 ? 2 - res : res;
+}
+function cnoDvNormCdf(x) { return 0.5 * cnoDvErfc(-x / Math.SQRT2); }
+function cnoDvNormInv(p) {
+  // Acklam's approximation, then two Halley steps on cnoDvNormCdf
+  const a = [-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00];
+  const b = [-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01, -1.328068155288572e+01];
+  const c = [-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00];
+  const d = [7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00];
+  const pl = 0.02425;
+  let x;
+  if (p < pl) { const q = Math.sqrt(-2 * Math.log(p)); x = (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+  else if (p <= 1 - pl) { const q = p - 0.5, t = q * q; x = (((((a[0] * t + a[1]) * t + a[2]) * t + a[3]) * t + a[4]) * t + a[5]) * q / (((((b[0] * t + b[1]) * t + b[2]) * t + b[3]) * t + b[4]) * t + 1); }
+  else { const q = Math.sqrt(-2 * Math.log(1 - p)); x = -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+  for (let i = 0; i < 2; i++) {
+    const e = cnoDvNormCdf(x) - p;
+    const u = e * Math.sqrt(2 * Math.PI) * Math.exp(x * x / 2);
+    x = x - u / (1 + x * u / 2);
+  }
+  return x;
+}
+// Probit: every side shifted by the same amount on the normal curve until they add up to 100%
+function cnoDevigProbit(p) {
+  const q = p.map(x => cnoDvNormInv(x));
+  const c = cnoDevigBisect(c => q.reduce((a, v) => a + cnoDvNormCdf(v - c), 0) - 1, -10, 10);
+  return q.map(v => cnoDvNormCdf(v - c));
 }
 function cnoDevigLocal(probs, method) {
   const p = probs.map(Number);
@@ -1551,6 +1781,7 @@ function cnoDevigLocal(probs, method) {
   if (method === 'additive') return add();
   if (method === 'power') return power();
   if (method === 'shin') return shin();
+  if (method === 'probit') return cnoDevigProbit(p);
   // Worst-case: for each side, the lowest fair chance of the four
   const all = [mult(), add(), power(), shin()];
   return p.map((_, i) => Math.min(...all.map(a => a[i])));
@@ -1562,42 +1793,183 @@ function cnoAmericanToProb(odds) {
 }
 function cnoProbToAmericanNum(p) { return p >= 0.5 ? -(p / (1 - p)) * 100 : ((1 - p) / p) * 100; }
 
-// Power for heavy favorites: how much power to use for a favorite.
-// wcP: its worst-case fair chance; vig: the market's vig (0.045 = 4.5%).
-// Odds: none until the worst-case fair odds pass the start point, all power by the end point
-// (linear in the odds). Vig: full up to 5%, none from 8%. Returns null when it doesn't apply.
-const CNO_PWR_VIG_FULL = 0.05, CNO_PWR_VIG_NONE = 0.08;
-function cnoPwrSettings() {
-  const s = typeof userSettings !== 'undefined' ? userSettings : {};
-  const num = (v, d) => { const n = parseFloat(v); return isFinite(n) && n <= -100 ? n : d; };
-  let start = num(s.pwrFavStart, -250), end = num(s.pwrFavEnd, -400);
-  if (end > start) [start, end] = [end, start];
-  return { on: !!s.pwrFavOn, start, end };
+// ----------------------------------------------------
+// DEVIG METHOD SWITCH (EV Bet Slip, Calc+ / phone bet sheet, Sharp FV popup)
+// Each starts on the method CNO's Devig Method filter uses, and nothing is worked out again until
+// another is picked. CNO's lines: CNO's own fair odds for that method, read from the game page
+// (devig_method 0-3 liquidity-weighted worst-case / mult / add-shin / power, 4-7 the same
+// unweighted, 8 conservative), or probit: CNO's multiplicative and power rows together pin down the
+// line they came from (its prices and vig), which is rebuilt and devigged with probit (2- and
+// 3-way lines; worst-case when it can't be). Your sharps: devigged here with that method.
+// ----------------------------------------------------
+const CNO_GAME_METHOD_OFF = { worstcase: 0, multiplicative: 1, additive: 2, shin: 2, power: 3 };
+const CNO_PROBIT_BLEND_POWER = 0.68; // near-even lines, where the rebuild can't tell the vig: 68% power + 32% multiplicative
+// key: worstcase | multiplicative | additive | shin | power | probit | conservative (CNO's only)
+// src: 'cno' (CNO's rows: Additive/Shin is one; probit from the rebuilt line) or 'sharp'
+function cnoMethodLabel(key, src) {
+  if (src === 'cno') return { worstcase: 'Worst-case', multiplicative: 'Multiplicative', additive: 'Additive/Shin', shin: 'Additive/Shin', power: 'Power', probit: 'Probit', conservative: 'Conservative' }[key] || key;
+  return { worstcase: 'Worst-case', multiplicative: 'Multiplicative', additive: 'Additive', shin: 'Shin', power: 'Power', probit: 'Probit', conservative: 'Worst-case' }[key] || key;
 }
-function cnoPwrShare(wcP, vig) {
-  const st = cnoPwrSettings();
-  if (!st.on || !(wcP >= 0.5 && wcP < 1) || !(vig > 0)) return null;
-  const wcOdds = cnoProbToAmericanNum(wcP); // negative
-  if (wcOdds > st.start) return null;          // not past the start point
-  const oddsW = st.end === st.start ? 1 : Math.min(1, (st.start - wcOdds) / (st.start - st.end));
-  const vigW = vig <= CNO_PWR_VIG_FULL ? 1 : (vig >= CNO_PWR_VIG_NONE ? 0 : (CNO_PWR_VIG_NONE - vig) / (CNO_PWR_VIG_NONE - CNO_PWR_VIG_FULL));
-  return { share: oddsW * vigW, oddsW, vigW };
+// For Discord's "CNO LW-WC" style names
+function cnoMethodShort(key, src) {
+  if (src === 'cno') return { worstcase: 'WC', multiplicative: 'M', additive: 'A/S', shin: 'A/S', power: 'P', probit: 'Probit', conservative: 'C' }[key] || key;
+  return { worstcase: 'WC', multiplicative: 'M', additive: 'A', shin: 'S', power: 'P', probit: 'Probit' }[key] || key;
 }
-// Blend: worst-case chance + share of the way to power's chance
-function cnoPwrBlend(wcP, pwP, vig) {
-  const sh = cnoPwrShare(wcP, vig);
-  if (!sh || !(pwP > 0 && pwP < 1)) return null;
-  return Object.assign(sh, { p: wcP + sh.share * (pwP - wcP), wcP, pwP, vig });
+// CNO's devig method from a game-page code (0-8) or the filter's text ("Liquidity-Weighted - Power")
+function cnoCnoMethodFrom(v) {
+  const s = String(v === undefined || v === null ? '' : v).trim();
+  if (/^\d+$/.test(s)) {
+    const n = parseInt(s, 10);
+    if (n === 8) return { code: 8, fam: 0, key: 'conservative' };
+    if (n < 0 || n > 7) return null;
+    return { code: n, fam: n < 4 ? 0 : 4, key: ['worstcase', 'multiplicative', 'additive', 'power'][n % 4] };
+  }
+  if (!s) return null;
+  const key = /conserv/i.test(s) ? 'conservative' : /worst/i.test(s) ? 'worstcase' : /multi/i.test(s) ? 'multiplicative'
+    : /add|shin/i.test(s) ? 'additive' : /power/i.test(s) ? 'power' : '';
+  if (!key) return null;
+  const fam = /unweight|consensus/i.test(s) ? 4 : 0;
+  return { code: key === 'conservative' ? 8 : fam + CNO_GAME_METHOD_OFF[key], fam, key };
 }
-// The tag text and its explanation
-function cnoPwrTagText(b) { return `PWR ${Math.round(b.share * 100)}%`; }
-function cnoPwrExplain(b, extra) {
-  const am = (p) => { const v = Math.round(cnoProbToAmericanNum(p)); return v > 0 ? `+${v}` : String(v); };
-  const lines = [`Power for favorites: ${Math.round(b.share * 100)}% power`,
-    `Worst-case FV ${am(b.wcP)} · Power FV ${am(b.pwP)} → ${am(b.p)}`];
-  const vigTxt = `vig ${(b.vig * 100).toFixed(1)}%${b.vigW < 1 ? ` (high vig: ${Math.round(b.vigW * 100)}% of the blend)` : ''}`;
-  lines.push(extra ? `${extra} · ${vigTxt}` : vigTxt.charAt(0).toUpperCase() + vigTxt.slice(1));
-  return lines.join('\n');
+// The method in a game-page address (devig_method=)
+function cnoCnoMethodOfUrl(url) {
+  try { return cnoCnoMethodFrom(new URL(url, location.origin).searchParams.get('devig_method')); } catch (e) { return null; }
+}
+// The method CNO's Devig Method filter is on now (this page's dropdown), else from a game link
+function cnoCnoPageMethod(fallbackUrl) {
+  try {
+    const sel = document.querySelector('select[id$="DropDownListDevigMethod"]');
+    if (sel && sel.selectedIndex >= 0) {
+      const o = sel.options[sel.selectedIndex];
+      const m = cnoCnoMethodFrom(o.text) || cnoCnoMethodFrom(o.value);
+      if (m) return m;
+    }
+  } catch (e) { /* ignore */ }
+  return (fallbackUrl && cnoCnoMethodOfUrl(fallbackUrl)) || { code: 0, fam: 0, key: 'worstcase' };
+}
+// Your sharps start on CNO's method (Additive/Shin -> Additive, Conservative -> Worst-case)
+function cnoSharpMethodFor(cnoKey) { return !cnoKey || cnoKey === 'conservative' ? 'worstcase' : cnoKey; }
+function cnoSharpDevigDefault(fallbackUrl) { return cnoSharpMethodFor(cnoCnoPageMethod(fallbackUrl).key); }
+// The choices, CNO's method first (value '' = CNO's, as it is)
+// src 'cno': CNO's four and Probit; 'sharp': six with Shin and Probit
+function cnoMethodChoices(src, cnoKey) {
+  const def = src === 'cno' ? (cnoKey || 'worstcase') : cnoSharpMethodFor(cnoKey);
+  const all = src === 'cno' ? ['worstcase', 'multiplicative', 'additive', 'power', 'probit']
+    : ['worstcase', 'multiplicative', 'additive', 'shin', 'power', 'probit'];
+  return [{ value: '', key: def, label: cnoMethodLabel(def, src) }]
+    .concat(all.filter(k => k !== def).map(k => ({ value: k, key: k, label: cnoMethodLabel(k, src) })));
+}
+// The small dropdown. value: '' (CNO's) or a key. Closed it shows the method; open, CNO's is marked.
+function cnoMethodSelect(src, cnoKey, value, onChange) {
+  const sel = document.createElement('select');
+  sel.className = 'cno-meth-sel';
+  const choices = cnoMethodChoices(src, cnoKey);
+  const want = choices.some(c => c.value === value) ? value : (value === 'shin' && src === 'cno' ? 'additive' : '');
+  choices.forEach(c => {
+    const o = document.createElement('option');
+    o.value = c.value;
+    o.textContent = c.label;
+    o.dataset.full = c.value === '' ? `${c.label} (CNO's)` : c.label;
+    o.dataset.short = c.label;
+    sel.appendChild(o);
+  });
+  sel.value = choices.some(c => c.value === want) ? want : '';
+  const full = (on) => Array.from(sel.options).forEach(o => { o.textContent = on ? o.dataset.full : o.dataset.short; });
+  const paint = () => {
+    sel.classList.toggle('cno-meth-chg', sel.value !== '');
+    sel.title = sel.value === '' ? `Devig method: ${choices[0].label} (CNO's)` : `Devig method: ${cnoMethodLabel(sel.value, src)}`;
+  };
+  sel.addEventListener('mousedown', () => full(true));
+  sel.addEventListener('focus', () => full(true));
+  sel.addEventListener('blur', () => full(false));
+  sel.addEventListener('change', () => { full(false); paint(); onChange(sel.value); });
+  sel.addEventListener('click', (e) => e.stopPropagation());
+  paint();
+  return sel;
+}
+
+// CNO's fair chance for one side with another method: { ok, p, flag ('WC' when probit fell back
+// to worst-case), why }. Kept 60 seconds per address and method.
+const cnoCnoMethCache = new Map();
+function cnoCnoFairFor(gameUrl, key, fresh) {
+  if (!gameUrl) return Promise.resolve({ ok: false, why: 'no game page' });
+  const k = `${gameUrl}|${key}`;
+  const hit = cnoCnoMethCache.get(k);
+  if (hit && !fresh && Date.now() - hit.at < 60000) return hit.promise;
+  const promise = cnoCnoFairForNow(gameUrl, key).catch(e => ({ ok: false, why: (e && e.message) || "couldn't read the game page" }));
+  cnoCnoMethCache.set(k, { at: Date.now(), promise });
+  return promise;
+}
+async function cnoCnoFairForNow(gameUrl, key) {
+  const u = new URL(gameUrl, location.origin);
+  const own = cnoCnoMethodOfUrl(u.href) || { fam: 0 };
+  const fam = own.fam === 4 ? 4 : 0; // Conservative: the liquidity-weighted rows
+  const sideId = u.searchParams.get('side_id');
+  const at = (off) => { const x = new URL(u.href); x.searchParams.set('devig_method', String(fam + off)); return x.href; };
+  const read = (table) => {
+    const heads = Array.from((table.rows[0] || { cells: [] }).cells).map(c => c.textContent.replace(/\s+/g, ' ').trim());
+    const fi = heads.findIndex(h => /^fair\s*odds$/i.test(h));
+    const rows = Array.from(table.rows).slice(1).filter(r => r.id && r.cells.length > 2);
+    const target = rows.find(r => r.id === sideId);
+    const fairOf = (r) => { const o = r && fi !== -1 ? extractAmericanOdds(r.cells[fi].textContent.replace(/\s+/g, ' ')) : null; return o ? cnoAmericanToProb(o) : NaN; };
+    return { rows, target, p: fairOf(target), fairOf };
+  };
+  const one = async (off) => {
+    const r = read(await cnoFetchGameTable(at(off)));
+    if (!r.target || !(r.p > 0 && r.p < 1)) throw new Error('no fair odds for this line');
+    return r;
+  };
+  if (key !== 'probit') {
+    const r = await one(CNO_GAME_METHOD_OFF[key] !== undefined ? CNO_GAME_METHOD_OFF[key] : 0);
+    return { ok: true, p: r.p };
+  }
+  const [m, pw] = await Promise.all([one(1), one(3)]);
+  const group = (groupGameRows(m.rows, { betName: 0 }).find(g => g.includes(m.target)) || [m.target]);
+  const fallback = async (why) => { const wc = await one(0); return { ok: true, p: wc.p, flag: 'WC', why }; };
+  if (group.length !== 2 && group.length !== 3) return fallback("Probit works on 2-way and 3-way lines, so this leg uses CNO's worst-case.");
+  // Each side's multiplicative and power fair chances (this leg's side first)
+  const sides = [m.target].concat(group.filter(r => r !== m.target));
+  const pm = sides.map(r => m.fairOf(r));
+  const pp = sides.map(r => pw.fairOf(pw.rows.find(x => x.id === r.id)));
+  if (pm.concat(pp).some(x => !(x > 0 && x < 1))) return fallback("CNO's fair odds for this line's other side(s) couldn't be read, so this leg uses CNO's worst-case.");
+  const line = cnoRebuildLine(pm, pp);
+  if (line === 'even') return { ok: true, p: CNO_PROBIT_BLEND_POWER * pp[0] + (1 - CNO_PROBIT_BLEND_POWER) * pm[0] };
+  if (!line) return fallback("CNO's fair odds for this line don't fit together, so this leg uses CNO's worst-case.");
+  return { ok: true, p: cnoDevigLocal(line, 'probit')[0] };
+}
+// The line behind CNO's multiplicative (pm) and power (pp) fair chances: multiplicative keeps the
+// prices' ratios (each side = pm x S, S = 1 + vig) and power raises each to k so they add to 1, so
+// two sides give k, and k gives S. Returns each side's implied chance, 'even' when the sides are
+// too close to tell the vig apart (any method gives about the same there), or null when it doesn't fit.
+function cnoRebuildLine(pm, pp) {
+  let a = 0, b = 0;
+  pm.forEach((x, i) => { if (x > pm[a]) a = i; if (x < pm[b]) b = i; });
+  const lr = Math.log(pm[a] / pm[b]);
+  if (!(lr >= 0.05)) return 'even';
+  const k = Math.log(pp[a] / pp[b]) / lr;
+  if (!(k > 0.2 && k < 5)) return null;
+  const S = Math.pow(pp[a], 1 / k) / pm[a];
+  if (!(S > 0.97 && S < 1.6)) return null;
+  const line = pm.map(x => x * S);
+  return line.every(x => x > 0 && x < 1) ? line : null;
+}
+// Discord names: "LW-WC" for CNO's own, "LW-Probit" for another method on CNO's rows
+// (cnoDevigMethodAbbrev() reads this while a copy is being made)
+let cnoAbbrOverride = null;
+function cnoMethodAbbrFor(key) {
+  const prev = cnoAbbrOverride;
+  cnoAbbrOverride = null;
+  let base = '';
+  try { base = typeof cnoDevigMethodAbbrev === 'function' ? cnoDevigMethodAbbrev() : ''; } finally { cnoAbbrOverride = prev; }
+  const fam = cnoCnoPageMethod().fam === 4 ? 'UMC' : 'LW';
+  const prefix = /^(\S+?)-/.test(base) && !/^C$/i.test(base) ? base.split('-')[0] : fam;
+  // Discord: "\*" shows a plain * (a bare one would start italics)
+  return `${prefix}-${cnoMethodShort(key, 'cno').replace(/\*/g, '\\*')}`;
+}
+function cnoWithAbbr(abbr, fn) {
+  const prev = cnoAbbrOverride;
+  cnoAbbrOverride = abbr;
+  try { return fn(); } finally { cnoAbbrOverride = prev; }
 }
 
 // ----------------------------------------------------

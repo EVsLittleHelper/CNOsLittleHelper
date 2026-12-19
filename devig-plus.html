@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="ext-phone.css">
+  <title>Not So Little Devigger - CNO's Little Helper</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f8fafc; color: #1e293b; margin: 0; padding: 24px;
+      display: flex; justify-content: center;
+    }
+    .container {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 24px;
+      max-width: 900px; width: 100%; box-shadow: 0 4px 6px -1px rgba(0,0,0,.05); box-sizing: border-box;
+    }
+    h1 { font-size: 1.25rem; color: #0284c7; margin: 0 0 14px; display: flex; align-items: center; gap: 10px; }
+    h1 img { width: 28px; height: 28px; }
+    p.subtitle { font-size: .85rem; color: #64748b; margin: 0 0 16px; line-height: 1.4; }
+    label.cap { display: block; font-size: .75rem; color: #64748b; margin-bottom: 4px; }
+    .capwrap { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .capnote { font-size: .7rem; color: #94a3b8; margin-bottom: 4px; }
+    .capnote[hidden] { display: none; }
+    select, input[type="text"] {
+      font: inherit; font-size: .9rem; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px;
+      background: #fff; color: #0f172a; width: 100%; box-sizing: border-box; height: 34px;
+    }
+    .mono, textarea, #finalBox, #corrBox, #promoBox { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    input.bad, textarea.bad { border-color: #ef4444; background: #fef2f2; }
+    button {
+      font: inherit; font-size: .82rem; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer;
+      border: 1px solid #cbd5e1; background: #fff; color: #334155; display: inline-flex; align-items: center; gap: 6px;
+    }
+    button:hover { background: #f1f5f9; }
+    button.link { border: none; background: none; color: #0284c7; padding: 0 2px; font-weight: 600; }
+    button.link:hover { text-decoration: underline; background: none; }
+    textarea { font-size: .9rem; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; width: 100%;
+      box-sizing: border-box; resize: vertical; color: #0f172a; line-height: 1.45; }
+    #finalBox { resize: none; overflow: hidden; min-height: 34px; display: block; }
+    .negwarn { margin: 6px 0 0; padding: 8px 12px; border-radius: 8px; background: #fef2f2; border: 1px solid #fca5a5; color: #b91c1c; font-size: .84rem; line-height: 1.45; }
+    .negwarn b { font-weight: 700; }
+    .negwarn[hidden] { display: none; }
+    textarea.negjuice { border-color: #f87171; }
+    .note { font-size: .8rem; color: #64748b; margin: 2px 0 10px; line-height: 1.45; }
+    .note.warn { color: #b45309; }
+    .note:empty { display: none; }
+
+    /* Inputs */
+    .betrow { display: grid; grid-template-columns: minmax(0, 1fr) 170px 104px; gap: 10px; margin: 10px 0 4px; }
+    .betrow .amt[hidden], .betrow > div[hidden] { display: none; }
+    input::placeholder, textarea::placeholder { color: #c8cfd9; opacity: 1; }
+    .sechead { font-size: .86rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #475569; margin: 4px 0 10px; padding-bottom: 6px; border-bottom: 1px solid #e2e8f0; }
+    .sechead.results { margin-top: 18px; }
+    .sechead.results:has(+ .legmini[hidden] + #results[hidden]) { display: none; } /* nothing to show yet */
+    .clearbtn { height: 26px; border-radius: 13px; border: 1px solid #cbd5e1; background: #fff; color: #64748b; font-size: .76rem; font-weight: 600; padding: 0 10px 0 8px; margin-bottom: 4px; align-self: center; display: inline-flex; align-items: center; gap: 5px; line-height: 1; flex: none; cursor: pointer; }
+    .clearbtn:hover { color: #b91c1c; border-color: #fca5a5; background: #fef2f2; }
+    .clearbtn svg { display: block; flex: none; }
+    .loadmsg .undo { margin-left: 6px; background: none; border: 0; padding: 0; color: #0284c7; font: inherit; text-decoration: underline; cursor: pointer; }
+    @media (max-width: 760px) { .clearbtn { width: 26px; padding: 0; justify-content: center; } .clearbtn .cl-txt { display: none; } }
+    .helpbtn { width: 26px; height: 26px; border-radius: 50%; border: 1px solid #cbd5e1; background: #fff; color: #64748b; font-weight: 700; font-size: .8rem; padding: 0; margin-bottom: 4px; align-self: center; display: inline-flex; align-items: center; justify-content: center; line-height: 1; flex: none; }
+    .helpbtn:hover { color: #0284c7; border-color: #7dd3fc; }
+    .sidebtn { padding: 7px 11px; font-size: .82rem; font-weight: 600; color: #475569; background: #fff; border: 1px solid #cbd5e1; border-radius: 7px; }
+    .sidebtn:hover { border-color: #7dd3fc; color: #0369a1; }
+    .sidebtns { display: inline-flex; gap: 6px; margin-left: auto; flex: none; }
+    .sidebtn.on { color: #6d28d9; border-color: #c4b5fd; background: #faf5ff; }
+    .popbg { position: fixed; inset: 0; background: rgba(15,23,42,.35); z-index: 2147483000; }
+    .popbg[hidden], .pop[hidden] { display: none; }
+    .pop { position: fixed; z-index: 2147483001; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 40px); overflow: auto; background: #fff; border-radius: 12px; box-shadow: 0 16px 40px rgba(15,23,42,.3); }
+    .pop.wide { width: min(720px, calc(100vw - 24px)); }
+    .pophead { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 4px; }
+    .pophead h2 { font-size: 1rem; margin: 0; color: #0f172a; }
+    .popx { border: none; background: none; font-size: 1.4rem; line-height: 1; color: #94a3b8; padding: 2px 6px; }
+    .popbody { padding: 6px 16px 16px; }
+    .popbody input, .popbody select { width: 100%; margin-bottom: 10px; }
+    .popnote { font-size: .78rem; color: #64748b; margin: 2px 0 10px; line-height: 1.4; }
+    .popnote.warn { color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 7px; padding: 6px 9px; }
+    .popbtns { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+    .popbtns .spacer { flex: 1; }
+    .popbtns .primary { background: #0284c7; color: #fff; border: none; border-radius: 7px; padding: 8px 16px; font-weight: 600; }
+    .wcgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-bottom: 8px; font-size: .88rem; }
+    .wcgrid label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+    .wcgrid input { width: auto; margin: 0; flex: none; }
+    .wcgrid label.big4 { font-weight: 600; }
+    .leghead { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+    #qrOverlay svg { display: block; margin: 0 auto; }
+    .lc-short { display: none; }
+    .ls-short { display: none; }
+    @media (max-width: 760px) { .ls-long { display: none; } .ls-short { display: inline; } }
+    .modes { display: inline-flex; gap: 18px; flex-wrap: wrap; justify-content: flex-end; }
+    /* phone: "Legs" in both modes, so the buttons stay on one row */
+    @media (max-width: 760px) { .lc-long, #legNote, #legNote2, #singleNote { display: none; } .lc-short { display: inline; } .modes { flex-wrap: nowrap; gap: 6px; flex: none; } .modes .modeseg button { padding: 3px 7px; } .leghead .capwrap { flex: 0 1 auto; min-width: 0; } }
+    @media (max-width: 350px) { .modes .modeseg button { padding: 3px 5px; font-size: .72rem; } .modes { gap: 4px; } .leghead .capwrap { display: none; } .leghead { justify-content: flex-end; } }
+    .modeseg button#modeAdv[aria-pressed="true"] { background: #f5f3ff; color: #6d28d9; }
+    .advhead { display: flex; align-items: baseline; gap: 6px; width: 100%; background: none; border: none; padding: 0 0 6px; margin: 0; font-size: .7rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .06em; text-align: left; cursor: pointer; }
+    .advhead:hover { color: #64748b; }
+    .advhead .caret { display: inline-block; font-size: .7rem; transition: transform .15s; }
+    .advhead[aria-expanded="false"] .caret { transform: rotate(-90deg); }
+    .advheadsum { font-weight: 500; text-transform: none; letter-spacing: 0; color: #7c3aed; font-size: .74rem; }
+    #advBody[hidden] { display: none; }
+    .advoff { font-size: .76rem; color: #7c3aed; margin: 0 0 8px; }
+    .advoff[hidden], #voidTextWrap[hidden], .advhint[hidden] { display: none; }
+    .lt-override { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 2px; padding-top: 6px; border-top: 1px dashed #e2e8f0; font-size: .8rem; color: #475569; }
+    .lt-override label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+    .lt-override input[type="text"] { width: 120px; height: 30px; padding: 3px 8px; font-size: .86rem; }
+    .lt-override input:disabled { background: #f8fafc; color: #94a3b8; }
+    /* desktop: the parlay price sits under the Book odds column */
+    @media (min-width: 761px) {
+      .lt-override { display: grid; grid-template-columns: 20px minmax(0, 1.5fr) minmax(0, .8fr) minmax(0, .9fr) minmax(0, .9fr) 200px 22px; gap: 6px; }
+      .legtable.novoid .lt-override { grid-template-columns: 20px minmax(0, 1.5fr) minmax(0, .8fr) minmax(0, .9fr) 200px 22px; }
+      .lt-override label { grid-column: 1 / 3; line-height: 1.25; }
+      .lt-override input[type="text"] { grid-column: 3; width: 100%; height: 32px; padding: 4px 8px; font-size: .88rem; }
+    }
+    .betrow.tablemode { grid-template-columns: 170px 104px; justify-content: start; }
+    .betrow.tablemode.noamt { grid-template-columns: 170px; }
+    .modeseg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 7px; overflow: hidden; margin-bottom: 4px; }
+    .modeseg button { border: none; border-radius: 0; background: #fff; color: #64748b; padding: 3px 10px; font-size: .76rem; font-weight: 600; }
+    .modeseg button + button { border-left: 1px solid #cbd5e1; }
+    .modeseg button[aria-pressed="true"] { background: #e0f2fe; color: #075985; }
+    .legtable { border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 8px 4px; background: #fff; }
+    .legtable[hidden], #legBox[hidden] { display: none; }
+    #singleBox[hidden], #singleCap[hidden], #singleNote[hidden], #legCap[hidden], #legNote[hidden], #legCap2Wrap[hidden], #legNote2[hidden] { display: none !important; }
+    #singleBox { margin: 4px 0 12px; }
+    .legcap2 { margin: 0 0 4px; }
+    .lt-row { display: grid; grid-template-columns: 20px minmax(0, 1.5fr) minmax(0, .8fr) minmax(0, .9fr) minmax(0, .9fr) 200px 22px; gap: 6px; align-items: center; margin: 3px 0; }
+    .legtable.novoid .lt-row { grid-template-columns: 20px minmax(0, 1.5fr) minmax(0, .8fr) minmax(0, .9fr) 200px 22px; }
+    .legtable.novoid .lt-v, .legtable.novoid .lt-void { display: none; }
+    .lt-head .lt-short { display: none; }
+    @media (max-width: 900px) { .lt-head .lt-long { display: none; } .lt-head .lt-short { display: inline; } }
+    .lt-head { font-size: .7rem; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 0; }
+    .lt-row .lt-n { font-size: .75rem; color: #94a3b8; text-align: right; }
+    .lt-row input { height: 32px; padding: 4px 8px; font-size: .88rem; }
+    .lt-row input.lt-name { font-family: inherit; color: #475569; }
+    .lt-row input:disabled { background: #f8fafc; color: #94a3b8; }
+    .lt-row .lt-read { font-size: .74rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lt-row .lt-read.neg { color: #b91c1c; font-weight: 600; }
+    .evchip { display: inline-block; padding: 0 6px; border-radius: 9px; font-weight: 700; font-size: .74rem; line-height: 1.5; background: #f1f5f9; color: #475569; }
+    .evchip.zero { background: #f1f5f9; color: #64748b; }
+    .legmini { margin: 2px 0 10px; font-size: .74rem; color: #475569; }
+    .legmini[hidden] { display: none; }
+    .legmini table { border-collapse: collapse; }
+    .legmini th { font-weight: 600; color: #94a3b8; text-align: right; padding: 1px 9px 2px 0; font-size: .68rem; }
+    .legmini td { text-align: right; padding: 2px 9px 2px 0; border-top: 1px solid #f1f5f9; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .legmini th:first-child, .legmini td.lm-leg { text-align: left; }
+    .legmini td.lm-leg { color: #334155; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+    .legmini td.lm-neg { color: #b91c1c; font-weight: 700; }
+    .legmini .lm-cap { font-size: .66rem; color: #94a3b8; margin-top: 2px; }
+    .lt-row .lt-del { border: none; background: none; color: #94a3b8; padding: 0; font-size: 1rem; line-height: 1; }
+    .lt-row .lt-del:hover { color: #b91c1c; }
+    .lt-row.ghost input { background: #f8fafc; border-style: dashed; }
+    .lt-row.ghost .lt-del { visibility: hidden; }
+    .lt-note { font-size: .78rem; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 5px 8px; margin: 4px 0 2px; }
+    .lt-note[hidden] { display: none; }
+    .betrow.noamt { grid-template-columns: minmax(0, 1fr) 170px; }
+    .promoread { font-size: .82rem; color: #334155; margin: 2px 0 8px; line-height: 1.45; min-height: 1px; }
+    .promoread:empty { display: none; }
+    .promoread .cnoform { color: #94a3b8; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .76rem; margin-left: 4px; }
+    .promoread .lowhint { color: #b45309; margin-left: 6px; }
+    .corrrow { margin: 0 0 8px; }
+    .advhead { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 6px; font-size: .82rem; }
+    .advtoggle { font-size: .82rem; color: #475569; }
+    .advtoggle .caret { display: inline-block; transition: transform .15s; font-size: .7rem; }
+    .advtoggle[aria-expanded="true"] .caret { transform: rotate(90deg); }
+    .advsum { color: #7c3aed; font-size: .76rem; }
+    .adv { border-left: 2px solid #e2e8f0; padding: 4px 0 2px 12px; margin: 0 0 10px; }
+    .adv[hidden] { display: none; }
+    .advhint { font-size: .74rem; color: #94a3b8; margin: 3px 0 6px; }
+    .optrow label[hidden] { display: none; }
+    #promoVoidBox { width: 210px; }
+    button[hidden] { display: none !important; }
+    .optrow[hidden] { display: none; }
+    table.res td.pin { cursor: cell; }
+    table.res td.pin:hover { outline: 1px dashed #a78bfa; outline-offset: -3px; }
+    table.res td.pinned { background: #f5f3ff !important; color: #6d28d9 !important; font-weight: 700; box-shadow: inset 0 0 0 1.5px #a78bfa; }
+    .qrbtn { padding: 7px 11px; font-weight: 700; color: #0284c7; background: #fff; border: 1px solid #7dd3fc; border-radius: 7px; letter-spacing: .02em; }
+    .qrbtn:hover { background: #e0f2fe; }
+    #qrOverlay { position: fixed; inset: 0; z-index: 50; background: rgba(15,23,42,.45); display: flex; align-items: center; justify-content: center; }
+    #qrOverlay .box { background: #fff; border-radius: 10px; padding: 16px 18px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.3); text-align: center; max-width: 340px; }
+    #qrOverlay .qt { font-weight: 700; color: #0f172a; margin-bottom: 2px; }
+    #qrOverlay .qs { font-size: .78rem; color: #64748b; margin-bottom: 10px; }
+    #qrOverlay .qh { font-size: .75rem; color: #64748b; margin-top: 8px; }
+    .optrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: .8rem; color: #475569; margin: 2px 0 8px; }
+    .optrow label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .optrow .optlab { font-weight: 600; }
+    .optrow .spacer { flex: 1; }
+    .optrow input.playbox { width: 72px; height: 28px; padding: 3px 6px; font-size: .82rem; }
+    .optrow .optnote { color: #94a3b8; }
+    .optrow .ruleseg { margin-bottom: 0; }
+    .rulemin { display: inline-flex; flex-wrap: wrap; gap: 6px 12px; }
+    .rulemin[hidden] { display: none; }
+    #minLegs { width: 44px; }
+    .optrow .more[hidden] { display: none; }
+    details.help { margin: 0 0 8px; border-top: none; padding-top: 0; }
+    details dd code, .popbody.help dd code { background: #f1f5f9; border-radius: 4px; padding: 0 4px; font-size: .78rem; }
+    .loadmsg { font-size: .8rem; color: #64748b; margin: 0 0 4px; }
+    .loadmsg:empty { display: none; }
+    .loadmsg.err { color: #dc2626; }
+
+    /* KPI line */
+    .kpis { display: grid; grid-template-columns: 1.35fr repeat(4, minmax(0, 1fr)); gap: 10px; margin: 4px 0 6px; }
+    .kpi { background: #f1f5f9; border-radius: 10px; padding: 11px 13px; min-width: 0; position: relative; }
+    .kpi .t { font-size: .72rem; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi .v { font-size: 1.45rem; font-weight: 700; color: #0f172a; margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .kpi .v .was { display: inline-block; font-size: .95rem; font-weight: 600; color: #94a3b8; margin-right: 7px; vertical-align: 2px; line-height: 1.1; padding: 1px 2px;
+      background: linear-gradient(to bottom right, transparent calc(50% - 0.8px), #94a3b8 calc(50% - 0.8px), #94a3b8 calc(50% + 0.8px), transparent calc(50% + 0.8px)); }
+    .kpi .s { font-size: .76rem; color: #64748b; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi.ev { background: #f1f5f9; }
+    .kpi.ev .v { font-size: 1.9rem; line-height: 1.1; }
+    .kpi.ev.pos { background: #ecfdf5; } .kpi.ev.pos .v { color: #047857; } .kpi.ev.pos .t { color: #047857; }
+    .kpi.ev.neg { background: #fef2f2; } .kpi.ev.neg .v { color: #b91c1c; } .kpi.ev.neg .t { color: #b91c1c; }
+    .kpi .meth { display: inline-block; font-size: .68rem; font-weight: 700; color: #0369a1; background: #e0f2fe; border-radius: 999px; padding: 1px 8px; margin-left: 4px; text-transform: none; letter-spacing: 0; vertical-align: 1px; }
+    .kpi .eye { position: absolute; top: 8px; right: 8px; border: none; background: none; padding: 2px; color: #94a3b8; cursor: pointer; }
+    .kpi .eye:hover { color: #334155; background: none; }
+    .verdict { font-size: .83rem; margin: 0 0 8px; line-height: 1.45; color: #475569; }
+    .verdict.warn { color: #b45309; }
+    .verdict.ok { color: #047857; }
+    .verdict:empty { display: none; }
+
+    /* Table */
+    .tablewrap { overflow-x: auto; }
+    table.res { width: 100%; border-collapse: collapse; font-size: .88rem; min-width: 460px; }
+    table.res th { text-align: right; font-size: .72rem; font-weight: 600; color: #64748b; padding: 6px 8px; border-bottom: 1px solid #cbd5e1; white-space: nowrap; }
+    table.res th:first-child, table.res td:first-child { text-align: left; }
+    table.res td { text-align: right; padding: 6px 8px; border-bottom: 1px solid #f1f5f9; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    table.res tbody tr.m { cursor: pointer; }
+    table.res tbody tr.m:hover td { background: #f8fafc; }
+    table.res tbody tr.m.sel td { background: #e0f2fe; color: #075985; font-weight: 600; }
+    table.res tbody tr.m.sel td:first-child { box-shadow: inset 3px 0 0 #0284c7; }
+    table.res tr.grp td { text-align: left; font-size: .7rem; color: #94a3b8; padding: 12px 8px 2px; border-bottom: none; text-transform: uppercase; letter-spacing: .04em; cursor: default; }
+    table.res td.none { text-align: left; color: #94a3b8; font-size: .8rem; white-space: normal; }
+    table.res tr.m.sel td.none { color: #64748b; }
+    .pos { color: #047857; }
+    .neg { color: #b91c1c; }
+    .tablehint { font-size: .74rem; color: #94a3b8; margin: 4px 0 0; }
+
+    /* Actions */
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin-top: 12px; }
+    .split { display: inline-flex; border: 1px solid #0284c7; border-radius: 7px; overflow: hidden; }
+    .copywrap { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; }
+    .emojiopt { display: inline-flex; align-items: center; gap: 4px; font-size: .68rem; color: #94a3b8; cursor: pointer; line-height: 14px; }
+    .emojiopt input { margin: 0; width: 11px; height: 11px; }
+    .emojiopt:hover { color: #64748b; }
+    .split button { border: none; border-radius: 0; background: #0284c7; color: #fff; padding: 7px 13px; }
+    .split button:hover { background: #0369a1; }
+    .split button + button { border-left: 1px solid rgba(255,255,255,.35); background: #0284c7; font-weight: 600; }
+    .actions .spacer { flex: 1; }
+    .evwrap { display: flex; gap: 6px; min-width: 0; }
+    .evwrap .kpi.ev { flex: 1; min-width: 0; }
+    .promotag { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 52px; max-width: 72px; padding: 4px 2px; color: #94a3b8; text-align: center; line-height: 1.15; }
+    .promotag[hidden] { display: none; }
+    .promotag .pe { font-size: .85rem; opacity: .7; }
+    .promotag .pm { font-size: .8rem; font-weight: 600; color: #64748b; }
+    .promotag .ps { font-size: .58rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+    .kpis.haspromo { grid-template-columns: 1.65fr repeat(4, minmax(0, 1fr)); }
+    #kSizeS { white-space: normal; }
+    .kpi .meth[hidden] { display: none; }
+    #kEvS { white-space: pre-line; overflow: visible; line-height: 1.35; }
+    .sendnote { font-size: .76rem; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 7px; padding: 5px 9px; cursor: help; flex: 1 1 120px; min-width: 0; max-width: 440px; line-height: 1.3; }
+    .sendnote.flash { animation: sendflash .9s ease; }
+    @keyframes sendflash { 0%, 40% { background: #fde68a; } 100% { background: #fffbeb; } }
+
+    details.about { margin-top: 18px; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: .84rem; color: #475569; }
+    details { font-size: .84rem; color: #475569; }
+    summary { cursor: pointer; font-weight: 600; color: #334155; }
+    details dl, .popbody.help dl { margin: 8px 0 0; }
+    details dt, .popbody.help dt { font-weight: 600; color: #334155; margin-top: 8px; }
+    details dd, .popbody.help dd { margin: 2px 0 0; line-height: 1.45; }
+    .popbody.help { font-size: .84rem; color: #475569; }
+    .hsec { border-bottom: 1px solid #f1f5f9; }
+    .hsec summary { padding: 9px 2px; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+    .hsec summary::-webkit-details-marker { display: none; }
+    .hsec summary::after { content: '+'; color: #94a3b8; font-weight: 400; font-size: 1.1rem; line-height: 1; }
+    .hsec[open] summary::after { content: '\2212'; }
+    .hsec > div { line-height: 1.45; padding: 0 2px 10px; }
+    .pophead { position: sticky; top: 0; background: #fff; z-index: 1; padding-bottom: 8px; }
+    .popx { min-width: 40px; min-height: 40px; }
+    @media (max-width: 760px) {
+      .actions .sendnote { flex-basis: 100%; max-width: none; }
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .evwrap { grid-column: 1 / -1; }
+      .kpis.haspromo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .betrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+      /* the method names stay in view while the table scrolls sideways */
+      table.res th:first-child, table.res td:first-child { position: sticky; left: 0; background: #fff; z-index: 1; }
+      table.res tr.grp td:first-child { position: static; }
+      table.res .mhide { display: none; }
+      /* narrower and smaller, so more columns fit */
+      table.res { min-width: 0; font-size: .74rem; }
+      table.res th { font-size: .62rem; }
+      table.res th, table.res td { padding: 5px 4px; }
+      table.res tr.grp td { font-size: .6rem; padding: 8px 4px 1px; }
+      table.res td:first-child { max-width: 74px; overflow: hidden; text-overflow: ellipsis; }
+      table.res th, table.res td { padding: 6px 6px; }
+      /* each leg's inputs on one line, its readout under them */
+      .lt-row { grid-template-columns: 16px minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1fr) 18px; gap: 4px; row-gap: 2px; }
+      .legtable.novoid .lt-row { grid-template-columns: 16px minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr) 18px; }
+      .lt-head > span:nth-child(6) { display: none; }
+      .lt-head { font-size: .62rem; letter-spacing: 0; }
+      .lt-row input { height: 34px; padding: 4px 5px; font-size: .84rem; }
+      .lt-row .lt-n { grid-row: 1; }
+      .lt-row .lt-read { grid-column: 2 / -2; grid-row: 2; }
+      .lt-row .lt-del { grid-column: -2; grid-row: 1; }
+      /* the parlay odds box under the Book odds column, as on a computer */
+      .lt-override { display: grid; grid-template-columns: 16px minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1fr) 18px; gap: 4px; }
+      .legtable.novoid .lt-override { grid-template-columns: 16px minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr) 18px; }
+      .lt-override label { grid-column: 1 / 3; line-height: 1.25; align-items: flex-start; }
+      .lt-override label input { margin-top: 1px; flex: none; }
+      .lt-override input[type="text"] { grid-column: 3; width: 100%; height: 34px; padding: 4px 5px; font-size: .84rem; }
+      .lt-row { border-bottom: 1px solid #f1f5f9; padding-bottom: 6px; }
+      .betrow > :first-child { grid-column: 1 / -1; }
+      .betrow.noamt { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 600px) { body { padding: 10px; } .container { padding: 14px; } }
+  </style>
+</head>
+<body data-phone-title="NSL Devigger">
+  <div class="container">
+    <h1><img src="icons/icon48.png" alt="">Not So Little Devigger</h1>
+
+    <h2 class="sechead">Odds Entry</h2>
+    <div class="leghead">
+      <div class="capwrap"><label class="cap" for="singleBox" id="singleCap" hidden><span class="lc-long">Single sharp and book entry</span><span class="lc-short">Single entry</span></label><span class="capnote" id="singleNote" hidden>s: sharp odds; b: book odds</span><label class="cap" for="legBox" id="legCap"><span class="lc-long">Sharp leg odds</span><span class="lc-short">Legs</span></label><span class="capnote" id="legNote">one per line, or comma-separated</span></div>
+      <span class="modes">
+        <button type="button" class="helpbtn" id="helpBtn" aria-haspopup="dialog" aria-controls="helpPop" title="What you can type">?</button>
+        <button type="button" class="clearbtn" id="clearAll" title="Clear all: the odds, promo and Advanced boxes" aria-label="Clear all"><svg viewBox="0 0 640 640" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M210.5 480L333.5 480L398.8 414.7L225.3 241.2L98.6 367.9L210.6 479.9zM256 544L210.5 544C193.5 544 177.2 537.3 165.2 525.3L49 409C38.1 398.1 32 383.4 32 368C32 352.6 38.1 337.9 49 327L295 81C305.9 70.1 320.6 64 336 64C351.4 64 366.1 70.1 377 81L559 263C569.9 273.9 576 288.6 576 304C576 319.4 569.9 334.1 559 345L424 480L544 480C561.7 480 576 494.3 576 512C576 529.7 561.7 544 544 544L256 544z"/></svg><span class="cl-txt">Clear all</span></button>
+        <span class="modeseg" role="group" aria-label="Simple or Advanced options">
+          <button type="button" id="modeSimple" aria-pressed="true">Simple</button><button type="button" id="modeAdv" aria-pressed="false" title="Voids, correlation, the promo&rsquo;s own void chance and per-leg methods">Advanced</button>
+        </span>
+        <span class="modeseg" role="group" aria-label="How to enter the legs">
+          <button type="button" id="modeText" aria-pressed="true">Text</button><button type="button" id="modeTable" aria-pressed="false">Table</button>
+        </span>
+      </span>
+    </div>
+    <textarea id="singleBox" rows="2" placeholder="s: -110/-110, -120/+100; b: -108, -107" autocomplete="off" spellcheck="false" hidden></textarea>
+    <div class="capwrap legcap2" id="legCap2Wrap" hidden><label class="cap" for="legBox" id="legCap2"><span class="lc-long">Sharp leg odds</span><span class="lc-short">Legs</span></label><span class="capnote" id="legNote2">one per line, or comma-separated</span></div>
+    <div class="legtable" id="legTable" hidden>
+      <div class="lt-row lt-head" aria-hidden="true"><span></span><span>Sharp odds</span><span>Book odds</span><span class="lt-v" title="Chance this leg voids (e.g., player questionable): 23%, plays 70%, or a line with the void side first like +296/-107/+228"><span class="lt-long">Void odds</span><span class="lt-short">Void</span></span><span>Name</span><span></span><span></span></div>
+      <div id="ltRows"></div>
+      <div class="lt-override">
+        <label><input type="checkbox" id="ppOn"> Override book odds with parlay odds:</label>
+        <input type="text" id="parlayBox" class="mono" placeholder="+750" autocomplete="off" spellcheck="false" disabled>
+      </div>
+      <div class="lt-note" id="ltNote" hidden></div>
+    </div>
+    <textarea id="legBox" rows="4" placeholder="-110/-110     // one leg per line, or split them with commas&#10;-120/+100" autocomplete="off" spellcheck="false"></textarea>
+    <div class="negwarn" id="negWarn" role="alert" hidden></div>
+
+    <div class="betrow" id="betRow">
+      <div id="finalWrap">
+        <label class="cap" for="finalBox">Book odds (one per leg, or one for the parlay)</label>
+        <textarea id="finalBox" rows="1" placeholder="+750" autocomplete="off" spellcheck="false"></textarea>
+      </div>
+      <div>
+        <label class="cap" for="promoSel">Promo</label>
+        <select id="promoSel">
+          <option value="none">None</option>
+          <option value="boost">Profit boost</option>
+          <option value="full">Full wager boost</option>
+          <option value="risk">Risk-free</option>
+          <option value="free">Free bet</option>
+          <option value="betget">Bet &amp; Get</option>
+          <option value="winget">Win &amp; Get</option>
+          <option value="surge">Odds Surge</option>
+          <option value="insure">1-leg miss</option>
+          <option value="custom">Custom (in book odds)</option>
+        </select>
+      </div>
+      <div class="amt" id="amtWrap" hidden>
+        <label class="cap" for="promoBox" id="promoLab">Boost %</label>
+        <input type="text" id="promoBox" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+    <div class="promoread" id="promoRead" aria-live="polite"></div>
+
+
+
+    <div class="advoff" id="advSum" hidden></div>
+    <div class="adv" id="advBox" hidden>
+      <button type="button" class="advhead" id="advHead" aria-expanded="true" aria-controls="advBody"><span class="caret">&#9662;</span> Advanced <span class="advheadsum" id="advHeadSum"></span></button>
+      <div id="advBody">
+      <div class="corrrow">
+        <label class="cap" for="corrBox">Correlation (optional)</label>
+        <input type="text" id="corrBox" placeholder="0.2   or   +300=+125,+150   or   2=0.2;2=0.4" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="voidTextWrap">
+        <label class="cap" for="voidBox" title="Chance a leg voids (e.g., player questionable), by leg number: 3: 23%, 2: plays 70%, or 3: +296/-107/+228 (void side first)">Void odds</label>
+        <input type="text" id="voidBox" class="mono" placeholder="3: 23%    or    3: +296/-107/+228 (void side first)    or    2: plays 70%" autocomplete="off" spellcheck="false">
+        <div class="advhint">A voided leg drops out of the parlay, priced at the rest of your book odds (one price per leg). Separate legs with commas.</div>
+      </div>
+      <div class="advhint" id="voidTableHint" hidden>Voids go in the table&rsquo;s Void odds column: a voided leg drops out of the parlay, priced at the rest of the book odds.</div>
+      <div class="optrow" id="promoVoidRow">
+        <label for="promoVoidBox" class="optlab">Chance the promo voids on its own:</label>
+        <input type="text" id="promoVoidBox" class="playbox pvbox mono" placeholder="10%  or  +296/-107/+228" autocomplete="off" spellcheck="false">
+        <span class="optnote">the bet still stands, without the promo</span>
+      </div>
+      <div class="optrow" id="voidRuleRow">
+        <span class="optlab">If a leg voids, the promo:</span>
+        <span class="modeseg ruleseg" role="group" aria-label="If a leg voids, the promo"><button type="button" id="ruleStays" aria-pressed="true" title="Most books: the promo stays on the rest of the bet">Stays</button><button type="button" id="ruleLost" aria-pressed="false" title="Any leg void loses the promo (the rest of the bet stands)">Is lost</button><button type="button" id="ruleMin" aria-pressed="false" title="DraftKings: the promo is lost if a void leaves fewer legs or lower odds than the promo needs">Is lost below minimums</button></span>
+        <span id="ruleMinWrap" class="rulemin" hidden><label>Min legs <input type="text" id="minLegs" class="playbox mono" inputmode="numeric" autocomplete="off" spellcheck="false"></label><label>Min ticket odds <input type="text" id="minOdds" class="playbox mono" placeholder="none" autocomplete="off" spellcheck="false"></label></span>
+      </div>
+      <div class="optrow">
+        <label id="promoBackWrap"><input type="checkbox" id="promoBack"> <span id="promoBackTxt">Promo comes back if the whole bet voids</span></label>
+        <label id="playKeepWrap"><input type="checkbox" id="playKeep"> <span id="playKeepTxt">Bet &amp; Get reward still paid if the whole bet voids</span></label>
+      </div>
+      <div class="optrow">
+        <span class="optlab">Per-leg methods:</span>
+        <span class="optnote" id="pinNote">click a leg&rsquo;s cell in the table to use that method for just that leg</span>
+        <button type="button" class="link" id="pinClear" hidden>Clear</button>
+      </div>
+      <div class="optrow">
+        <label><input type="checkbox" id="singleOn"> Single text entry for sharps and book odds</label>
+      </div>
+    </div>
+    </div>
+    <div class="loadmsg" id="loadMsg"></div>
+    <div class="note" id="lineNote"></div>
+    <h2 class="sechead results">Results</h2>
+    <div class="legmini" id="legMini" hidden></div>
+
+    <div id="results" hidden>
+      <div class="kpis" id="kpis">
+        <div class="evwrap"><div class="promotag" id="kPromoTag" hidden><span class="pe" id="kPromoE"></span><span class="pm" id="kPromoM"></span><span class="ps" id="kPromoS"></span></div><div class="kpi ev" id="kEv"><div class="t"><span id="kEvT">EV</span><span class="meth" id="kMeth" hidden>Worst-case</span></div><div class="v" id="kEvV">–</div><div class="s" id="kEvS"></div></div></div>
+        <div class="kpi"><div class="t">Your odds</div><div class="v" id="kOddsV">–</div><div class="s" id="kOddsS"></div></div>
+        <div class="kpi"><div class="t">Fair odds</div><div class="v" id="kFairV">–</div><div class="s" id="kFairS"></div></div>
+        <div class="kpi"><div class="t" id="kQkT">Quarter Kelly</div><div class="v" id="kQkV">–</div><div class="s" id="kQkS"></div></div>
+        <div class="kpi" id="kSize"><div class="t">Bet size</div><button type="button" class="eye" id="kEye" aria-label="Show or hide the bet size" hidden></button><div class="v" id="kSizeV">–</div><div class="s" id="kSizeS"></div></div>
+      </div>
+      <div class="actions">
+        <div class="copywrap">
+          <div class="split">
+            <button type="button" id="copyFull"></button>
+            <button type="button" id="copyMini" title="A one-line version">Mini</button>
+          </div>
+          <label class="emojiopt" title="Emojis in the Discord post (&#x1F680; &#x1F9FE; &#x1F4C8; ...)"><input type="checkbox" id="postEmoji" checked> Emojis in post</label>
+        </div>
+        <button type="button" class="qrbtn" id="qrBtn" title="QR code of the NSL Devigger link, to open this on your phone">QR</button>
+        <button type="button" id="copyLink" title="Copy a link to this calculation in the NSL Devigger (on the website, so anyone can open it)">Copy link</button>
+        <button type="button" id="openCno">Open in CNO's Devigger ↗</button>
+        <div class="sendnote" id="sendNote" role="status" hidden></div>
+        <span class="spacer"></span>
+        <span class="sidebtns"><button type="button" class="sidebtn" id="bookBtn" aria-haspopup="dialog" aria-controls="bookPop" title="Your bankroll and Kelly multiplier for the Bet size">Book size</button>
+        <button type="button" class="sidebtn" id="wcBtn" aria-haspopup="dialog" aria-controls="wcPop" title="Your own worst-case: any of the nine methods">Custom worst-case</button></span>
+      </div>
+      <div class="verdict" id="verdict"></div>
+      <div class="tablewrap"><table class="res" id="resTable"></table></div>
+      <div class="tablehint">Click a method to use it in the numbers above and in Copy for Discord.</div>
+    </div>
+
+    <details class="about">
+      <summary>About these methods</summary>
+      <dl>
+        <dt>Worst-case</dt><dd>For each leg, the lowest fair chance of the methods ticked above: CNO's four by default, so it matches CNO and the rest of the extension. Tick the other five to make it more conservative (some of them have no answer on lines with many longshots, and are then left out).</dd>
+        <dt>Multiplicative, additive, power, Shin</dt><dd>CNO's four, computed on your device with the same math the extension uses elsewhere.</dd>
+        <dt>Odds ratio</dt><dd>Moves every side's odds ratio by the same factor. Lands between additive and power on two-way lines.</dd>
+        <dt>Probit</dt><dd>Shifts every side by the same amount on the normal-distribution scale.</dd>
+        <dt>Jensen-Shannon</dt><dd>Moves every side the same information-theoretic distance. Slower on long futures lists, and has no answer when the vig is too large.</dd>
+        <dt>Goto conversion</dt><dd>Removes the vig in proportion to each side's standard error. Can fail on lines with many longshots.</dd>
+        <dt>Balanced book</dt><dd>The book's worst-case split of the vig (a variant of Shin). Can fail on lines with many longshots.</dd>
+        <dt>No answer</dt><dd>A method that would need a negative probability, or that can't be solved for the line, shows why instead of a number.</dd>
+        <dt>Parlays</dt><dd>Each leg is devigged on its own with the method, and the legs' fair chances are multiplied. One-price legs use that price as fair for every method.</dd>
+        <dt>Kelly, bet size and FB</dt><dd>As CNO's Devigger: full Kelly in units, 1u = 1% of bankroll, worked out at the bet's equivalent odds; QK is a quarter of it. Bet size is full Kelly × your Kelly multiplier × your Kelly bankroll, both from CNO's Settings page. FB is the free-bet conversion. Methods that disagree on the edge disagree on the stake even more.</dd>
+        <dt>Correlation</dt><dd>As CNO: r moves the parlay's chance from the legs multiplied toward the most it could be (the shortest leg) for r above 0, or toward the least for r below 0. With a payout table (flex, insurance), all legs hitting uses the correlated chance and the other counts are scaled to fit.</dd>
+        <dt>Void odds</dt><dd>A leg that voids drops out, and the parlay is paid at the other legs&rsquo; book odds. EV adds up every way the legs can void, each weighted by its chance. What a leg void does to the promo is your choice: it stays (most books), it&rsquo;s lost, or it&rsquo;s lost only if the rest of the bet falls below the promo&rsquo;s minimum legs or odds (DraftKings); when it&rsquo;s lost, those cases are worth the plain bet. If the whole bet voids, the stake comes back, plus the Bet &amp; Get or Win &amp; Get reward if you tick that box. If the promo comes back too (tick that box), that case counts as worth the bet&rsquo;s own EV, because you can place it again; it isn&rsquo;t counted in Kelly. With <b>Is lost below minimums</b> (DraftKings), the box reads &ldquo;Promo comes back if the promo voids&rdquo; and also covers a promo lost to a leg void, since DraftKings gives it back. A quarter line (&plusmn;0.25, &plusmn;0.75) that lands on the whole number pays half: the leg counts as &times;0.5 (half-loss) or &times;(odds&nbsp;+&nbsp;1)/2 (half-win), and the promo stays. Kelly is worked out over all of these outcomes. A guessed void chance drives the numbers, so size down.</dd>
+        <dt>Estimated juice (/%)</dt><dd>Copied from CNO's historical table (Dec 2026), within about 0.03% of CNO's own estimate. It can drift if CNO updates its table.</dd>
+      </dl>
+    </details>
+  </div>
+
+
+  <div class="popbg" id="popBg" hidden></div>
+  <div class="pop wide" id="helpPop" role="dialog" aria-modal="true" aria-labelledby="helpTitle" hidden>
+    <div class="pophead"><h2 id="helpTitle">What you can type</h2><button type="button" class="popx" data-close aria-label="Close">&times;</button></div>
+    <div class="popbody help">
+        <details class="hsec"><summary>Sharp leg odds</summary><div>One leg per line, or legs split by commas; sides split by "/", your side first: <code>-110/-110</code> then <code>125/-130</code>; <code>120/210/850</code> is a 3-way. A <code>//</code> note at the end of a line names that leg. One price counts as already fair. <code>^</code> joins sides you'd win on (<code>+500^+800/+1200/+1600</code>); <code>^^</code> joins legs where only one can win, <code>||</code> legs where either is enough.</div></details>
+        <details class="hsec"><summary>Functions</summary><div><code>AVG()</code>, <code>MED()</code>, <code>MIN()</code> (shortest odds), <code>MAX()</code> (longest) with optional labels (<code>AVG(DK:-150,FD:-145)</code>); <code>AVGb(DK: 100/200/300, FD: 101/201/x)</code> (and MEDb/MINb/MAXb) with <code>x</code> for a missing side; <code>HIT(29.5%)</code>, with math: <code>HIT(29.5%-3.5%)</code>, <code>HIT(50%*50%)</code>, <code>HIT(18/61)</code>.</div></details>
+        <details class="hsec"><summary>One-sided lines</summary><div><code>+285/15%</code> (set juice), <code>10%/+285</code>, <code>+285/[-116/-106]</code> (that market's juice), <code>-270/[-135=-110/-110]</code> (an alt line's juice), <code>+600/%</code> (CNO's estimated juice).</div></details>
+        <details class="hsec"><summary>Book odds</summary><div>One price per leg (one per line, or commas) or one for the parlay. Pick the promo from the Promo list; or pick Custom and type CNO's own format: <code>#=+300;r=0.7x</code>, <code>1=-260;w=0.7x</code>, <code>1=-600;n=$25/$50*70%</code>, <code>5=10x;4=2x;3=0.4x</code> (flex), <code>3=-500,-450,-325;2=0.7x</code> (insurance), <code>+150^^+250</code> / <code>+150||+250</code> for "^^" / "||" legs.</div></details>
+        <details class="hsec"><summary>Promo</summary><div>Profit boost and Full wager boost (the whole payout, uncommon) take a %; Odds Surge adds to the odds (+100: -110 becomes +191); Free bet shows the conversion and CNO's FB Kelly; Risk-free (refund on a loss), Bet &amp; Get (reward win or lose), Win &amp; Get (reward on a win) and 1-leg miss (refund if exactly one leg misses) take a %. The box takes math (<code>70%*35%</code>); with no % sign, under 1 is a fraction (<code>.7</code> = 70%) and 1 or more is a % (<code>150</code> = 150%). Saved Risk-free and Bet &amp; Get defaults from the EV Bet Slip fill in when the box is empty.</div></details>
+        <details class="hsec"><summary>Correlation</summary><div><code>0.2</code> (all legs), <code>2=0.2</code> (the next 2 legs), <code>+300=+125,+150</code> (from a same game parlay's price and its legs' prices at that book), <code>124/525/900/118=-120/-105,100/-125</code> (every combination of the SGP plus both sides of each leg). Several split by ";", in leg order.</div></details>
+        <details class="hsec"><summary>Void odds (Advanced)</summary><div>A leg that can push or void (e.g., player questionable): <code>3: 23%</code>, <code>3: +296/-107/+228</code> (a line with the void side first, like a 1Q draw), <code>2: plays 70%</code> (a player prop); a single bet can leave out the leg. A quarter line takes <code>hl</code> (half-loss) or <code>hw</code> (half-win) and the chance it lands on the whole number: <code>1: hl 25%</code> for &minus;0.25 when the game can end in a draw, <code>2: hw 18%</code> for &minus;0.75 winning by exactly 1. A voided leg drops out and the parlay is repriced from the rest of the book odds. The promo can also void on its own (a % or a line). With a promo on a parlay, choose what a leg void does to it: <b>Stays</b>, <b>Is lost</b>, or <b>Is lost below minimums</b> with the promo&rsquo;s minimum legs (blank = every leg) and minimum ticket odds (blank = none).</div></details>
+        <details class="hsec"><summary>Worst-case</summary><div>Traditional is CNO&rsquo;s: the worst of Multiplicative, Additive, Power and Shin for each leg. Custom worst-case is your own set of the nine methods; it shows as its own row once it differs from Traditional.</div></details>
+        <details class="hsec"><summary>Comments</summary><div><code>//</code> to the end of a line, <code>/* ... */</code> anywhere. You can also paste a Devigger link or a Discord post into the leg box.</div></details>
+        <details class="hsec"><summary>Single entry (Advanced)</summary><div>Tick <b>Single text entry for sharps and book odds</b> at the bottom of Advanced to type a whole bet in one box: <code>s: -110/-110, -120/+100; b: -108, -107</code>. <code>s:</code> is the sharp odds and <code>b:</code> the book odds (one per leg, or one for the parlay), in either order, separated by a semicolon or a new line. It fills the boxes below, or the rows in Table. The choice is remembered.</div></details>
+        <details class="hsec"><summary>Shortcuts</summary><div>Clear all (the eraser) empties the odds, promo and Advanced boxes, with an Undo. On a computer: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> switches Text and Table, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> switches Simple and Advanced, and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> clears all (on a Mac, <kbd>&#8984;</kbd>+<kbd>&#8997;</kbd> or <kbd>&#8963;</kbd>+<kbd>&#8997;</kbd> with T, S or C).</div></details>
+    </div>
+  </div>
+  <div class="pop" id="bookPop" role="dialog" aria-modal="true" aria-labelledby="bookTitle" hidden>
+    <div class="pophead"><h2 id="bookTitle">Book size</h2><button type="button" class="popx" data-close aria-label="Close">&times;</button></div>
+    <div class="popbody">
+      <label class="cap" for="bkBank">Bankroll</label>
+      <input type="text" id="bkBank" class="mono" placeholder="5000" autocomplete="off" inputmode="decimal">
+      <label class="cap" for="bkMult">Kelly multiplier</label>
+      <select id="bkMult">
+        <option value="1">Full Kelly</option>
+        <option value="0.5">Half Kelly (&frac12;)</option>
+        <option value="0.25">Quarter Kelly (&frac14;)</option>
+        <option value="0.125">Eighth Kelly (&#8539;)</option>
+      </select>
+      <div class="popnote" id="bkFrom"></div>
+      <div class="popbtns"><button type="button" class="link" id="bkReset">Use CNO&rsquo;s settings</button><span class="spacer"></span><button type="button" class="primary" id="bkSave">Save</button></div>
+    </div>
+  </div>
+  <div class="pop" id="wcPop" role="dialog" aria-modal="true" aria-labelledby="wcTitle" hidden>
+    <div class="pophead"><h2 id="wcTitle">Custom worst-case</h2><button type="button" class="popx" data-close aria-label="Close">&times;</button></div>
+    <div class="popbody">
+      <div class="popnote">Each leg takes the worst of the methods ticked here. Traditional (CNO&rsquo;s) is the first four.</div>
+      <div class="wcgrid" id="wcGrid"></div>
+      <div class="popnote warn" id="wcWarn" hidden></div>
+      <div class="popbtns"><button type="button" class="link" id="wcReset">Back to Traditional</button><span class="spacer"></span><button type="button" class="primary" id="wcDone">Done</button></div>
+    </div>
+  </div>
+  <script src="config.js"></script>
+  <script src="ext-phone.js"></script>
+  <script src="qrcode.js"></script>
+  <script src="devig-plus.js"></script>
+  <script src="devig-plus-engine.js"></script>
+  <script src="devig-plus-page.js"></script>
+</body>
+</html>

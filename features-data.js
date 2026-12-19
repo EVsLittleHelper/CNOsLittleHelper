@@ -420,8 +420,9 @@ function formatStatusShortCode(status) {
   return s;
 }
 
-async function loadAllInjuryData(forceRefresh = false) {
-  if (!userSettings.enableInjuryBadges) return;
+// anyway: load even with the injury badges off (the EV Bet Slip's injury suggestions)
+async function loadAllInjuryData(forceRefresh = false, anyway = false) {
+  if (!userSettings.enableInjuryBadges && !anyway) return;
 
   const now = Date.now();
   const cachedTime = localStorage.getItem('cno_injury_cache_time');
@@ -901,8 +902,9 @@ function parseEasternDateTimeToUtcMs(dateStr, timeStr) {
   }
 }
 
-async function loadMLBWeatherData() {
-  if (!userSettings.enableMlbWeather) return;
+// anyway: load even with the weather badges off (the EV Bet Slip's rainout chances)
+async function loadMLBWeatherData(anyway = false) {
+  if (!userSettings.enableMlbWeather && !anyway) return;
 
   const now = Date.now();
   const cachedTime = localStorage.getItem('cno_mlb_weather_cache_time');
@@ -961,10 +963,13 @@ function parseMLBWeatherCSV(csvText) {
     if (!rawGame || !rawStatus) continue;
 
     let icon = '';
+    let slipOnly = false; // Delayed / Postponed: no badge, but the EV Bet Slip counts them
     if (rawStatus === 'Possible Delay/Rainout') {
       icon = '🌦️';
     } else if (rawStatus === 'Likely Delay/Rainout') {
       icon = '⛈️';
+    } else if (/^(delayed|postponed|cancel)/i.test(rawStatus)) {
+      slipOnly = true;
     } else {
       continue;
     }
@@ -977,7 +982,8 @@ function parseMLBWeatherCSV(csvText) {
         gameKey: normGameKey,
         status: rawStatus,
         icon: icon,
-        timestampMs: timestampMs
+        timestampMs: timestampMs,
+        slipOnly
       });
     }
   }
@@ -1037,7 +1043,7 @@ function processMLBWeatherBadges() {
     }
 
     const match = mlbWeatherList.find(w => {
-      if (w.gameKey !== cnoMatchKey) return false;
+      if (w.slipOnly || w.gameKey !== cnoMatchKey) return false;
 
       if (cnoUtcMs && w.timestampMs) {
         const diffMinutes = Math.abs(cnoUtcMs - w.timestampMs) / (1000 * 60);
@@ -1156,9 +1162,20 @@ function parseMarketCSV(csvText, cutoffMs) {
 
 let modalSelectedMarkets = new Set();
 
+// Voidable markets: a 2-way moneyline that can end tied (a quarter, half, period, regulation, innings)
+// and Draw No Bet (the EV Bet Slip's voids, bet-slip-voids.js). Spreads and totals push only on
+// whole-number lines, so they aren't counted.
+function cnoMarketIsVoidable(market) {
+  try {
+    const k = typeof cnoVoidKind === 'function' ? cnoVoidKind({ market, betName: '' }) : null;
+    return !!(k && k.type === 'tie');
+  } catch (e) { return false; }
+}
+
 function openMarketSearchModal(targetInput) {
   // Reset selections every time the search icon is clicked
   modalSelectedMarkets = new Set();
+  let voidMode = ''; // '' | 'only' (voidable markets only) | 'exclude' (no voidable markets)
 
   loadMarketSheetsData().then(() => {
     const container = getFilterAccordionContainer() || document;
@@ -1260,6 +1277,24 @@ function openMarketSearchModal(targetInput) {
       outline: none;
     `;
 
+    // Voidable markets: show / pick only them, or leave them out
+    const voidRow = document.createElement('div');
+    voidRow.style.cssText = 'display:flex; flex-wrap:wrap; gap:4px 16px; font-size:0.84rem; color:#334155;';
+    voidRow.title = 'Voidable: 2-way moneylines that can end tied (quarters, halves, periods, regulation, innings) and Draw No Bet. Spreads and totals only push on whole-number lines, so they aren\'t counted.';
+    const voidToggle = (text) => {
+      const lab = document.createElement('label');
+      lab.style.cssText = 'display:inline-flex; align-items:center; gap:6px; cursor:pointer;';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.style.margin = '0';
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(text));
+      voidRow.appendChild(lab);
+      return cb;
+    };
+    const voidOnlyCb = voidToggle('Filter to voidable markets only');
+    const voidExclCb = voidToggle('Exclude voidable markets');
+
     const resultsBox = document.createElement('div');
     resultsBox.tabIndex = 0;
     resultsBox.style.cssText = `
@@ -1331,10 +1366,28 @@ function openMarketSearchModal(targetInput) {
       cursor: not-allowed;
     `;
 
+    // This sport / league's markets, and the voidable ones among them
+    const catMarkets = (() => {
+      let f = activeList;
+      if (filterCategory !== 'ALL') f = f.filter(item => item.category.toLowerCase() === filterCategory.toLowerCase());
+      return Array.from(new Set(f.map(item => item.market))).sort((a, b) => a.localeCompare(b));
+    })();
+    const voidable = catMarkets.filter(cnoMarketIsVoidable);
+    if (!voidable.length) {
+      [voidOnlyCb, voidExclCb].forEach(cb => { cb.disabled = true; cb.parentNode.style.opacity = '0.5'; cb.parentNode.style.cursor = 'default'; });
+      voidRow.title = `No voidable markets for ${filterCategory === 'ALL' ? 'these sports' : filterCategory}.`;
+    }
+    // What goes in the box: the picked markets; with "Exclude" and nothing picked, every voidable one left out
+    function marketResult() {
+      if (modalSelectedMarkets.size > 0) return Array.from(modalSelectedMarkets).map(m => `"${m}"`).join(' or ');
+      if (voidMode === 'exclude' && voidable.length) return voidable.map(m => `-"${m}"`).join(' ');
+      return '';
+    }
+
     function updateFooterPreview() {
-      if (modalSelectedMarkets.size > 0) {
-        const formattedList = Array.from(modalSelectedMarkets).map(m => `"${m}"`);
-        previewInput.value = formattedList.join(' or ');
+      const result = marketResult();
+      if (result) {
+        previewInput.value = result;
         insertBtn.disabled = false;
         insertBtn.style.background = '#0284c7';
         insertBtn.style.cursor = 'pointer';
@@ -1355,7 +1408,9 @@ function openMarketSearchModal(targetInput) {
       }
 
       const rawMarkets = filtered.map(item => item.market);
-      const uniqueMarkets = Array.from(new Set(rawMarkets)).sort((a, b) => a.localeCompare(b));
+      let uniqueMarkets = Array.from(new Set(rawMarkets)).sort((a, b) => a.localeCompare(b));
+      if (voidMode === 'only') uniqueMarkets = uniqueMarkets.filter(cnoMarketIsVoidable);
+      else if (voidMode === 'exclude') uniqueMarkets = uniqueMarkets.filter(m => !cnoMarketIsVoidable(m));
 
       const q = query.trim().toLowerCase();
       const matchingMarkets = q ? uniqueMarkets.filter(m => m.toLowerCase().includes(q)) : uniqueMarkets;
@@ -1403,6 +1458,24 @@ function openMarketSearchModal(targetInput) {
     searchInput.addEventListener('input', () => {
       renderResults(searchInput.value);
     });
+    // Voidable only: every voidable market picked (untick any you don't want); Exclude: the list
+    // without them (pick markets, or insert nothing picked to leave all of them out)
+    voidOnlyCb.addEventListener('change', () => {
+      voidMode = voidOnlyCb.checked ? 'only' : '';
+      if (voidOnlyCb.checked) { voidExclCb.checked = false; modalSelectedMarkets = new Set(voidable); }
+      else modalSelectedMarkets = new Set();
+      renderResults(searchInput.value);
+      updateFooterPreview();
+    });
+    voidExclCb.addEventListener('change', () => {
+      voidMode = voidExclCb.checked ? 'exclude' : '';
+      if (voidExclCb.checked) {
+        if (voidOnlyCb.checked) { voidOnlyCb.checked = false; modalSelectedMarkets = new Set(); }
+        voidable.forEach(m => modalSelectedMarkets.delete(m));
+      }
+      renderResults(searchInput.value);
+      updateFooterPreview();
+    });
 
     const closeModal = () => {
       modal.remove();
@@ -1421,10 +1494,8 @@ function openMarketSearchModal(targetInput) {
     });
 
     insertBtn.addEventListener('click', () => {
-      if (modalSelectedMarkets.size === 0) return;
-
-      const formattedList = Array.from(modalSelectedMarkets).map(m => `"${m}"`);
-      const joinedResult = formattedList.join(' or ');
+      const joinedResult = marketResult();
+      if (!joinedResult) return;
 
       if (targetInput) {
         targetInput.value = joinedResult;
@@ -1435,6 +1506,7 @@ function openMarketSearchModal(targetInput) {
     });
 
     body.appendChild(searchInput);
+    body.appendChild(voidRow);
     body.appendChild(resultsBox);
 
     footer.appendChild(previewInput);

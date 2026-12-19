@@ -501,7 +501,7 @@ function lhOpenGameLine(line) {
       const fvUrl = lhGameDevigUrl(gi, s, best.odds);
       return cnoComputeSharp({
         sport: gi.sport, league: gi.league, set, fvUrl, gameUrl: lhGameLineUrl(s.row), table,
-        devigMethod: cnoSharpConfig.devigMethod || 'worstcase', market: gi.market, event: gi.event, betName: s.name,
+        devigMethod: cnoSharpDevigDefault(location.href), market: gi.market, event: gi.event, betName: s.name,
         bookName: getGameBookFullName(best.code), tableOdds: best.odds
       }).then(res => (res.usable ? cnoSharpFinals(res, 0) : res)).catch(() => null);
     })).then(rs => {

@@ -1,6 +1,25 @@
+1.3.0
+FEATURE ADDITIONS:
+-- NSL ("Not So Little") Devigger: a full devigger in the extension and on the website (cnoslittlehelper.pages.dev/d). CNO's four methods plus odds ratio, probit, Jensen-Shannon, Goto and balanced book; custom worst-case; promos and correlation; void chances counted in EV
+    -Simple and Advanced views, with text or table entry
+    -Copy for Discord, Copy Mini, link and QR
+    -Choose CNO's Devigger or the NSL Devigger for links, buttons and Discord posts (Settings)
+-- EV Bet Slip: void chances (ties, pushes, weather, injuries) counted in EV when a promo is on, with DraftKings promo minimums and "promo comes back" options
+-- Devig method dropdown in the EV Bet Slip, Calc+, the phone bet sheet and the Sharp FV popup. Starts on CNO's method, and nothing is recalculated until you pick another. 
+    -CNO's fair odds: Worst-case, Multiplicative, Additive/Shin, Power or Probit (the line rebuilt from CNO's multiplicative and power fair odds, then devigged with probit; a leg it can't price uses worst-case and shows a WC tag)
+    -Your sharps: Worst-case, Multiplicative, Additive, Shin, Power or Probit
+-- Market search pop-up: filter to voidable markets only, or exclude them
+
+FIXES:
+-- Various display and iPhone fixes
+
+REMOVED:
+-- Power method for heavy favorites (its setting, the PWR tag and the checkbox on CNO's Devigger), replaced by having an option for probit in the devig method dropdown
+-- Devig method choice on the sharp books page: your sharps now start on CNO's method
+
 1.2.9
 FEATURE ADDITIONS:
--- !!! iPhone now works using the extension with Gear Browser!!! 
+-- !!! iPhone now works using the extension with Orion Browser!!! 
 -- Improved Discord text styling
 -- Calc+ replaces CNO's calc pop-up on desktop : CNO's and your sharps' EV and QK side by side, the promo box, bet size, the odds at every book with each book's fair value, Copy for Discord, QR and a link to CNO's original calc. Arbitrage, Low Hold and hedge bets get a two-bet layout. On by default (Settings > Results tables)
 -- Fair values are handled on device instead of through CNO's Devigger, so sharp fair values, the bet slip and the Calc popup load faster (same results as CNO's Devigger)

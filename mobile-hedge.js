@@ -541,7 +541,7 @@ function lhOpenHedgeSheet(card, rowArg) {
     if (s.url) {
       const open = lhEl('a', 'lh-bet-open');
       open.href = s.url;
-      open.target = '_blank';
+      if (!cnoIsIos()) open.target = '_blank'; // iPhone: same tab, so the book's app opens
       open.rel = 'noopener';
       open.title = `Open this bet at ${cnoSlipBookDisplay(s.book)}`;
       open.appendChild(lhEl('span', '', lhBookCode(s.book)));
@@ -682,10 +682,10 @@ function lhOpenHedgeSheet(card, rowArg) {
   if (typeof cnoTwoSideShareText === 'function') {
     const more = lhEl('div', 'lh-bet-more');
     more.appendChild(cnoDiscordCopyHold(act(cnoDiscordCopyLabel(), cnoIconSvg('discord', 16), (btn) => {
-      const text = cnoTwoSideShareText({
+      const text = cnoDiscordFit(() => cnoTwoSideShareText({
         event: info.event, market: info.market, dateText: info.dateRaw,
         sides: sides.map(x => ({ book: cnoSlipBookDisplay(x.s.book), name: x.s.name, odds: x.odds.value.trim(), url: x.s.url }))
-      });
+      }));
       const label = btn.querySelector('.lh-sheet-btn-text');
       const done = (ok) => { label.textContent = ok ? 'Copied ✓' : 'Copy failed'; setTimeout(() => { if (label.isConnected) label.textContent = cnoDiscordCopyLabel(); }, 1600); };
       if (!text) { done(false); return; }
@@ -801,7 +801,7 @@ function lhBookButtons(s, info, oddsOf) {
   if (s.url) {
     const open = lhEl('a', 'lh-bet-open');
     open.href = s.url;
-    open.target = '_blank';
+    if (!cnoIsIos()) open.target = '_blank'; // iPhone: same tab, so the book's app opens
     open.rel = 'noopener';
     open.title = `Open this bet at ${cnoSlipBookDisplay(s.book)}`;
     open.appendChild(lhEl('span', '', lhBookCode(s.book)));
@@ -1000,7 +1000,7 @@ function lhOpenPromoHedgeSheet(row, info) {
     more.appendChild(cnoDiscordCopyHold(lhSheetAct(cnoDiscordCopyLabel(), cnoIconSvg('discord', 16), (btn) => {
       read();
       const boost = lhBoostNow();
-      const text = cnoPromoHedgeShareText({
+      const text = cnoDiscordFit(() => cnoPromoHedgeShareText({
         kind: page === 'free-bet-converter' ? 'free' : page === 'odds-boost' ? 'boost' : 'promo',
         title: LH_PAGE_LABELS[page], reward: res.aReward,
         boostLabel: boost && boost.value ? lhBoostText(boost.type, boost.value) : '',
@@ -1008,7 +1008,7 @@ function lhOpenPromoHedgeSheet(row, info) {
         a: { book: cnoSlipBookDisplay(info.a.book), name: info.a.name, odds: sides[0].f.odds.value.trim(), boosted: /[+-]\d/.test(res.boosted) ? res.boosted : '', url: info.a.url, stake: aW },
         b: { book: cnoSlipBookDisplay(info.b.book), name: info.b.name, odds: sides[1].f.odds.value.trim(), url: info.b.url, stake: res.hW },
         profit: Math.min(res.aProfit, res.bProfit), cost: (res.aCost || 0) + (res.bCost || 0), conv: res.conv
-      });
+      }));
       const label = btn.querySelector('.lh-sheet-btn-text');
       const done = (ok) => { label.textContent = ok ? 'Copied ✓' : 'Copy failed'; setTimeout(() => { if (label.isConnected) label.textContent = cnoDiscordCopyLabel(); }, 1600); };
       if (!text) { done(false); return; }
@@ -1289,15 +1289,21 @@ function lhDeskCalcOpen(row) {
 }
 // Free Bet and Odds Boost (profit boost) rows without a hedge: the Positive EV calc, with the
 // promo set to Free bet or Profit boost and its amount filled in (null: use the page's own sheet)
+// Bet & Get and Win & Get rows too, with the reward's worth per $1 from the page's Reward / Wager and
+// conversion; Odds Boost rows as Profit boost, Odds Surge or Full wager boost, whichever the page uses
 function lhDeskCalcPreset(row) {
   const page = lhHedgePage();
-  if (page !== 'free-bet-converter' && page !== 'odds-boost') return null;
+  if (!/^(free-bet-converter|odds-boost|bet-and-get|win-and-get)$/.test(page)) return null;
   const table = row.closest('table');
   if (!table || lhHedgeCols(cnoSlipHeads(table)).hedge) return null;
   if (page === 'free-bet-converter') return { promo: 'free' };
-  const b = lhBoostNow();
-  if (b && b.type && b.type !== 'profit') return null; // full wager boost / odds surge: the page's sheet
-  return { promo: 'boost', value: b && parseFloat(b.value) > 0 ? String(parseFloat(b.value)) : '' };
+  if (page === 'odds-boost') {
+    const b = lhBoostNow();
+    const type = (b && b.type) || 'profit';
+    return { promo: type === 'surge' ? 'surge' : type === 'full' ? 'full' : 'boost', value: b ? b.value : '' };
+  }
+  const frac = typeof cnoPromoReturnFrac === 'function' ? cnoPromoReturnFrac() : NaN;
+  return { promo: page === 'bet-and-get' ? 'betget' : 'winget', value: frac > 0 ? `${Math.round(frac * 10000) / 100}%` : '' };
 }
 // Both bets' QR codes side by side (desktop hedge popup)
 function lhQrBoth(items) {

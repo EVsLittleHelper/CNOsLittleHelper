@@ -10,7 +10,7 @@ try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('bet-slip'); } catc
 // with CNO's fair odds, or (Sharps, chosen each time) each leg's custom sharp FV where it has one.
 // ====================================================
 
-const CNO_SLIP_KEY = 'cno_ev_slip'; // { book, bookCode, legs: [...], boost, oddsEdit }
+const CNO_SLIP_KEY = 'cno_ev_slip'; // { book, bookCode, legs: [...], boost, oddsEdit, method }
 let cnoSlip = { book: '', bookCode: '', legs: [], boost: '', oddsEdit: null };
 let cnoSlipLoaded = false;
 const cnoSlipUi = { open: false, pinned: false, sharp: false, closeTimer: null, pulse: false };
@@ -185,7 +185,7 @@ function cnoSlipHas(lineId) {
 function cnoSlipRemove(lineId) {
   cnoSlip.legs = cnoSlip.legs.filter(l => l.lineId !== lineId);
   cnoSlip.oddsEdit = null;
-  if (!cnoSlip.legs.length) { cnoSlip.book = ''; cnoSlip.bookCode = ''; cnoSlip.boost = ''; cnoSlip.promo = ''; cnoSlip.conv = ''; }
+  if (!cnoSlip.legs.length) { cnoSlip.book = ''; cnoSlip.bookCode = ''; cnoSlip.boost = ''; cnoSlip.promo = ''; cnoSlip.conv = ''; cnoSlip.method = ''; cnoSlipClearPromoVals(); }
   cnoSlipSharp.delete(lineId);
   cnoSlipSave();
   cnoSlipRender(true);
@@ -196,10 +196,14 @@ function cnoSlipClear() {
   cnoSlip.boost = ''; // back to Profit boost, 0%
   cnoSlip.promo = '';
   cnoSlip.conv = '';
+  cnoSlipClearPromoVals();
   cnoSlip.book = '';
   cnoSlip.bookCode = '';
   cnoSlip.oddsEdit = null;
+  cnoSlip.dkMinLegs = ''; cnoSlip.dkMinOdds = ''; cnoSlip.promoBack = false; // the void settings go with the slip
+  cnoSlip.method = ''; // back to CNO's devig method
   cnoSlipSharp.clear();
+  try { if (typeof cnoSlipVoidReset === 'function') cnoSlipVoidReset(); } catch (e) { /* ignore */ }
   cnoSlipSave();
   cnoSlipRender(true);
 }
@@ -212,6 +216,7 @@ async function cnoSlipToggle(leg) {
     if (!ok) return;
     cnoSlip.legs = [];
     cnoSlip.oddsEdit = null;
+    cnoSlip.method = '';
     cnoSlipSharp.clear();
   }
   if (!cnoSlip.legs.length) {
@@ -511,19 +516,150 @@ function cnoSlipAmerican(dec) {
   return `${a > 0 ? '+' : ''}${a}`;
 }
 
-// Phone layout: a promo can replace the profit boost ('boost' | 'free' | 'risk'); desktop keeps the boost
-function cnoSlipPromo() {
-  return cnoSlip.promo === 'free' || cnoSlip.promo === 'risk' ? cnoSlip.promo : 'boost';
+// ---------- Promos (EV Bet Slip and Calc+, desktop and phone) ----------
+// boost: profit boost %, surge: Odds Surge (added to the odds the way CNO does it), full: full wager
+// boost %, free: free bet, risk: risk-free (the refund's worth per $1 bet), betget: Bet & Get (the
+// reward's worth per $1 bet, win or lose), winget: Win & Get (the reward's worth per $1, on a win)
+const CNO_PROMO_OPTS = [['boost', 'Profit boost'], ['surge', 'Odds Surge'], ['full', 'Full wager boost'], ['free', 'Free bet'],
+  ['risk', 'Risk-free'], ['betget', 'Bet & Get'], ['winget', 'Win & Get']];
+const CNO_PROMO_FIELD = { boost: 'boost', surge: 'surge', full: 'full', risk: 'conv', betget: 'betget', winget: 'winget' };
+const CNO_PROMO_REWARD = { risk: 1, betget: 1, winget: 1 }; // a plain decimal there is a fraction (.7 = 70%)
+let cnoPromoDefaults = {};
+try {
+  chrome.storage.local.get({ [CNO_PROMO_DEFAULTS_KEY]: {} }, d => { cnoPromoDefaults = (d && d[CNO_PROMO_DEFAULTS_KEY]) || {}; });
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[CNO_PROMO_DEFAULTS_KEY]) cnoPromoDefaults = ch[CNO_PROMO_DEFAULTS_KEY].newValue || {}; });
+} catch (e) { /* ignore */ }
+// Risk-free starts at 70% unless you saved your own; Bet & Get and Win & Get only when you saved one
+function cnoPromoDefault(promo) {
+  const v = String(cnoPromoDefaults[promo] || '').trim();
+  return v || (promo === 'risk' ? '70%' : '');
 }
-function cnoSlipConv() {
-  const v = parseFloat(String(cnoSlip.conv === undefined || cnoSlip.conv === '' ? '70' : cnoSlip.conv).replace(/[^0-9.]/g, ''));
-  return v > 0 ? Math.min(v, 100) / 100 : 0.7;
+function cnoPromoSaveDefault(promo, v) {
+  cnoPromoDefaults = Object.assign({}, cnoPromoDefaults);
+  if (v) cnoPromoDefaults[promo] = v; else delete cnoPromoDefaults[promo];
+  try { chrome.storage.local.set({ [CNO_PROMO_DEFAULTS_KEY]: cnoPromoDefaults }); } catch (e) { /* ignore */ }
+}
+function cnoPromoPlaceholder(promo) {
+  if (promo === 'surge') return '+0';
+  return CNO_PROMO_REWARD[promo] ? (cnoPromoDefault(promo) || '0%') : '0%';
+}
+// Simple math in the promo boxes: "70%*35%", ".7*.35", "(100+20)%", "+100"; { v, pct } or null
+function cnoPromoMath(text) {
+  const s = String(text == null ? '' : text).replace(/[\s,$]/g, '').replace(/[x×]/gi, '*');
+  if (!s) return null;
+  let i = 0, pct = false;
+  const num = () => { const m = s.slice(i).match(/^(\d+\.?\d*|\.\d+)/); if (!m) throw new Error('num'); i += m[0].length; return parseFloat(m[0]); };
+  const factor = () => {
+    if (s[i] === '-') { i++; return -factor(); }
+    if (s[i] === '+') { i++; return factor(); }
+    let v;
+    if (s[i] === '(') { i++; v = expr(); if (s[i] !== ')') throw new Error(')'); i++; } else v = num();
+    if (s[i] === '%') { i++; pct = true; v /= 100; }
+    return v;
+  };
+  const term = () => { let v = factor(); while (s[i] === '*' || s[i] === '/') { const op = s[i++]; const r = factor(); v = op === '*' ? v * r : v / r; } return v; };
+  const expr = () => { let v = term(); while (s[i] === '+' || s[i] === '-') { const op = s[i++]; const r = term(); v = op === '+' ? v + r : v - r; } return v; };
+  try { const v = expr(); return i === s.length && isFinite(v) ? { v, pct } : null; } catch (e) { return null; }
+}
+// The box's amount: a % (24.5 for 24.5%), or the surge (+100); NaN when it isn't a number
+function cnoPromoEval(promo, text) {
+  const m = cnoPromoMath(text);
+  if (!m) return NaN;
+  if (promo === 'surge') return m.pct ? NaN : m.v;
+  if (m.pct) return m.v * 100;
+  // A plain decimal is a fraction: .7 is 70% (reward boxes take 1 as 100%; a boost of 1 stays 1%)
+  return Math.abs(m.v) < 1 || (CNO_PROMO_REWARD[promo] && Math.abs(m.v) === 1) ? m.v * 100 : m.v;
+}
+function cnoPromoFmt(promo, v) {
+  if (!isFinite(v)) return '';
+  const r = Math.round(v * 100) / 100;
+  return promo === 'surge' ? `${r > 0 ? '+' : ''}${r}` : `${r}%`;
+}
+// The amount in use: what's typed, else the default
+function cnoPromoValue(promo, raw) {
+  const v = cnoPromoEval(promo, raw);
+  if (isFinite(v)) return v;
+  const d = CNO_PROMO_REWARD[promo] ? cnoPromoDefault(promo) : '';
+  return d ? cnoPromoEval(promo, d) : NaN;
+}
+// A promo's effect on decimal odds dec: { bd (the odds it pays), boost (profit boost %), conv (risk /
+// Bet & Get: the refund's or reward's worth per $1), val (the amount) }
+function cnoPromoApply(dec, promo, raw) {
+  const val = promo === 'free' ? NaN : cnoPromoValue(promo, raw);
+  const out = { bd: dec > 1 ? dec : NaN, boost: 0, conv: 0, val };
+  if (!(dec > 1) || !isFinite(val)) return out;
+  if (promo === 'boost' && val > 0) { out.boost = val; out.bd = 1 + (dec - 1) * (1 + val / 100); }
+  else if (promo === 'surge') { const nd = dec + val / 100; if (nd > 1) out.bd = nd; } // CNO: the surge is profit per $100
+  else if (promo === 'full' && val > 0) out.bd = dec * (1 + val / 100);
+  else if (promo === 'winget' && val > 0) out.bd = dec + val / 100; // the reward comes only with a win
+  else if (promo === 'risk' && val > 0) out.conv = Math.min(val, 100) / 100;
+  else if (promo === 'betget' && val > 0) out.conv = val / 100;
+  return out;
+}
+// The Devigger's ".245" for r=.245x / n=.245x
+function cnoPromoX(frac) {
+  return String(Math.round(frac * 10000) / 10000).replace(/^0(?=\.)/, '');
+}
+// Short tag for the slip's bar and the EV tile
+function cnoPromoTag(promo, val, short) {
+  const f = cnoPromoFmt(promo, val);
+  if (promo === 'boost') return val > 0 ? (short ? `+${f}` : `+${f} boost`) : '';
+  if (promo === 'surge') return val ? (short ? `OS ${f}` : `${f} surge`) : '';
+  if (promo === 'full') return val > 0 ? (short ? `FWB +${f}` : `+${f} full wager`) : '';
+  return { free: 'FREE', risk: 'RISK FREE', betget: 'BET & GET', winget: 'WIN & GET' }[promo] || '';
+}
+// Share headings: "30% boost", "+100 Odds Surge", "25% full wager boost", "Win & Get"
+function cnoPromoShareLabel(promo, val) {
+  const f = cnoPromoFmt(promo, val);
+  return { boost: `${f} boost`, surge: `${f} Odds Surge`, full: `${f} full wager boost`, winget: 'Win & Get' }[promo] || '';
+}
+// After the box: "refund" / "reward", Set default and Clear default (Risk-free, Bet & Get, Win &
+// Get), or a warning for full wager boosts. onDefault: called when clearing changed the amount in use.
+function cnoPromoExtras(promo, box, onDefault) {
+  const out = [];
+  if (CNO_PROMO_REWARD[promo]) {
+    out.push(cnoSlipEl('span', 'cno-promo-suffix', promo === 'risk' ? 'refund' : 'reward'));
+    const btn = (text, title, fn) => {
+      const b = cnoSlipEl('button', 'cno-promo-def', text);
+      b.type = 'button';
+      b.title = title;
+      b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the box's focus
+      b.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const msg = fn();
+        b.textContent = msg;
+        setTimeout(() => { if (b.isConnected) b.textContent = text; }, 1500);
+      });
+      return b;
+    };
+    const name = promo === 'risk' ? 'Risk-free' : promo === 'betget' ? 'Bet & Get' : 'Win & Get';
+    out.push(btn('Set default', `Start ${name} at this amount (slip and Calc+)`, () => {
+      const v = cnoPromoEval(promo, box.value);
+      if (!(v > 0)) return 'Enter a %';
+      cnoPromoSaveDefault(promo, cnoPromoFmt(promo, v));
+      box.placeholder = cnoPromoPlaceholder(promo);
+      return 'Saved ✓';
+    }));
+    out.push(btn('Clear default', promo === 'risk' ? 'Back to 70%' : `No starting amount for ${name}`, () => {
+      cnoPromoSaveDefault(promo, '');
+      box.placeholder = cnoPromoPlaceholder(promo);
+      if (!String(box.value).trim() && onDefault) setTimeout(onDefault, 0);
+      return 'Cleared ✓';
+    }));
+  }
+  if (promo === 'full') {
+    const w = cnoSlipEl('span', 'cno-promo-uncommon', '⚠ UNCOMMON');
+    w.title = 'Full wager boosts are rare: the boost multiplies your whole return, stake included. Make sure that is what the book is offering (most are profit boosts).';
+    out.push(w);
+  }
+  return out;
 }
 
-function cnoSlipBoostPct() {
-  if (cnoSlipPromo() !== 'boost') return 0;
-  const v = parseFloat(String(cnoSlip.boost || '').replace(/[^0-9.]/g, ''));
-  return v > 0 ? v : 0;
+function cnoSlipPromo() {
+  return CNO_PROMO_OPTS.some(([k]) => k === cnoSlip.promo) ? cnoSlip.promo : 'boost';
+}
+function cnoSlipClearPromoVals() {
+  ['surge', 'full', 'betget', 'winget'].forEach(k => { cnoSlip[k] = ''; });
 }
 
 // EV and full Kelly (units) for a promo. free: what share of a free bet you keep (stake not
@@ -538,6 +674,13 @@ function cnoPromoEv(P, bd, promo, conv) {
     const k = L > 0 ? (P * b - (1 - P) * L) / (b * L) : 1;
     return { ev, kellyFull: ev > 0 && k > 0 ? Math.min(k, 1) * 100 : 0 };
   }
+  // Bet & Get: the reward (conv per $1) comes win or lose
+  if (promo === 'betget' && conv > 0) {
+    const W = bd - 1 + conv, L = 1 - conv;
+    const ev = P * bd - 1 + conv;
+    const k = L > 0 ? (P * W - (1 - P) * L) / (W * L) : 1;
+    return { ev, kellyFull: ev > 0 && k > 0 ? Math.min(k, 1) * 100 : 0 };
+  }
   const ev = P * bd - 1;
   return { ev, kellyFull: ev > 0 ? ev / (bd - 1) * 100 : 0 };
 }
@@ -546,121 +689,93 @@ function cnoPromoEv(P, bd, promo, conv) {
 function cnoSlipCalc() {
   const legs = cnoSlip.legs.map(l => {
     const d = cnoSlipDec(l.odds);
-    const cnoP = cnoSlipDec(l.fair) ? 1 / cnoSlipDec(l.fair) : NaN;
+    // CNO's fair chance, with the devig method picked (CNO's own: the fair odds as listed)
+    const cno = cnoSlipCnoP(l);
+    const cnoP = cno.p;
     const sh = cnoSlipUi.sharp ? cnoSlipSharp.get(l.lineId) : null;
     const useSharp = !!(sh && sh.status === 'ok' && isFinite(sh.p));
-    // Power for heavy favorites: CNO's fair odds blended toward CNO's power fair odds
-    const pw = !useSharp && cnoPwrSettings().on ? cnoSlipPwr.get(l.lineId) : null;
-    const pwr = pw && pw.status === 'ok' ? pw.b : (useSharp && sh.r && sh.r.pwr ? sh.r.pwr : null);
-    const p = useSharp ? sh.p : (pw && pw.status === 'ok' ? pw.b.p : cnoP);
-    return { leg: l, d, p, src: useSharp ? 'sharp' : 'cno', sharp: sh, pwr, ev: d && isFinite(p) ? p * d - 1 : NaN };
+    const p = useSharp ? sh.p : cnoP;
+    return { leg: l, d, p, cnoP, cnoFlag: cno.flag || '', cnoWhy: cno.why || '', cnoChanged: !!cno.changed, cnoLoading: !!cno.loading,
+      src: useSharp ? 'sharp' : 'cno', sharp: sh, ev: d && isFinite(p) ? p * d - 1 : NaN };
   });
   const product = legs.reduce((t, x) => t * (x.d || NaN), legs.length ? 1 : NaN);
   const dec = product;
-  const boost = cnoSlipBoostPct();
-  const bd = dec > 1 ? 1 + (dec - 1) * (1 + boost / 100) : NaN;
-  const P = legs.reduce((t, x) => t * x.p, legs.length ? 1 : NaN);
   const promo = cnoSlipPromo();
-  const conv = cnoSlipConv();
+  const pa = cnoPromoApply(dec, promo, cnoSlip[CNO_PROMO_FIELD[promo]]);
+  const bd = pa.bd, boost = pa.boost, conv = pa.conv;
+  const P = legs.reduce((t, x) => t * x.p, legs.length ? 1 : NaN);
   const pe = cnoPromoEv(P, bd, promo, conv);
   const ev = pe.ev;
-  return {
-    legs, product, dec, bd, boost, P, ev, promo, conv,
+  const out = {
+    legs, product, dec, bd, boost, P, ev, promo, conv, val: pa.val,
+    boostedAm: bd > 1 && dec > 1 && Math.abs(bd - dec) > 1e-9 ? cnoSlipAmerican(bd) : '', // the odds with the boost / surge
     fb: P * (bd - 1),
     kellyFull: pe.kellyFull, // % of bankroll = units
     sharpCount: legs.filter(x => x.src === 'sharp').length,
-    loading: legs.some(x => x.sharp && x.sharp.status === 'loading'),
+    loading: legs.some(x => (x.sharp && x.sharp.status === 'loading') || x.cnoLoading),
     sgp: cnoSlipIsSgp()
   };
+  // With a promo on: the legs that can void (a tie, a push, a rainout, an injury) count (bet-slip-voids.js)
+  try { if (typeof cnoSlipApplyVoids === 'function') cnoSlipApplyVoids(out); } catch (e) { console.warn("CNO's Little Helper: slip voids", e); }
+  return out;
 }
 
-// ---------- Power for heavy favorites (CNO's fair odds) ----------
-// CNO's game page gives its own fair odds for each devig method (devig_method in the address):
-// 0-3 liquidity-weighted worst-case / mult / add-shin / power, 4-7 the same unweighted, 8 conservative.
-// For a favorite past the start point, read the worst-case and power rows and blend them.
-// Only for two-sided lines offered two-sided by at least Min Books books (exchanges under your
-// "Highlight liquidity under" amount don't count); the vig is the median of those books' vig.
-const cnoPwrCnoCache = new Map(); // url+minBooks -> { at, promise }
-let cnoPwrLiqMin = null;
-function cnoPwrLiqThreshold() {
-  if (cnoPwrLiqMin !== null) return Promise.resolve(cnoPwrLiqMin);
-  return new Promise(res => {
-    try {
-      chrome.storage.local.get({ cno_game_liq_threshold: 100 }, d => { const n = Number(d.cno_game_liq_threshold); cnoPwrLiqMin = isFinite(n) && n >= 0 ? n : 100; res(cnoPwrLiqMin); });
-    } catch (e) { res(100); }
-  });
+// ---------- Devig method (CNO's to start; kept with the slip until it's cleared) ----------
+// The dropdown beside CNO | Sharps. CNO's legs: CNO's own fair odds for that method, read from each
+// leg's game page (probit: the line rebuilt from CNO's multiplicative and power rows); your sharps: devigged with it.
+const cnoSlipMeth = new Map(); // lineId|method -> { status: 'loading' | 'ok' | 'none', p, flag, why }
+function cnoSlipCnoKey() { return cnoCnoPageMethod(cnoSlip.legs[0] && cnoSlip.legs[0].gameUrl).key; }
+// The method picked for CNO's rows or your sharps ('' = CNO's own)
+function cnoSlipMethodFor(src) {
+  const m = cnoSlip.method || '';
+  if (!m) return '';
+  if (src === 'cno') { const k = m === 'shin' ? 'additive' : m; return k === cnoSlipCnoKey() ? '' : k; }
+  return m === cnoSharpMethodFor(cnoSlipCnoKey()) ? '' : m;
 }
-function cnoPwrForCno(gameUrl, minBooks, fresh) {
-  const st = cnoPwrSettings();
-  if (!st.on || !gameUrl) return Promise.resolve(null);
-  const key = `${gameUrl}|${minBooks || 1}`;
-  const hit = cnoPwrCnoCache.get(key);
-  if (hit && !fresh && Date.now() - hit.at < 60000) return hit.promise;
-  const promise = cnoPwrForCnoNow(gameUrl, Math.max(1, minBooks || 1)).catch(() => null);
-  cnoPwrCnoCache.set(key, { at: Date.now(), promise });
-  return promise;
-}
-async function cnoPwrForCnoNow(gameUrl, minBooks) {
-  const u = new URL(gameUrl, location.origin);
-  const dm = parseInt(u.searchParams.get('devig_method') || '0', 10);
-  const fam = dm >= 0 && dm <= 3 ? 0 : (dm >= 4 && dm <= 7 ? 4 : -1);
-  if (fam < 0) return { reason: 'conservative devig' };
-  const sideId = u.searchParams.get('side_id');
-  const at = (m) => { const x = new URL(u.href); x.searchParams.set('devig_method', String(m)); return x.href; };
-  const read = (table) => {
-    const heads = Array.from((table.rows[0] || { cells: [] }).cells).map(c => c.textContent.replace(/\s+/g, ' ').trim());
-    const fi = heads.findIndex(h => /^fair odds$/i.test(h));
-    const rows = Array.from(table.rows).slice(1).filter(r => r.id && r.cells.length > 2);
-    const target = rows.find(r => r.id === sideId);
-    return { heads, fi, rows, target, fair: target && fi !== -1 ? extractAmericanOdds(target.cells[fi].textContent) : null };
-  };
-  const base = read(await cnoFetchGameTable(at(fam)));
-  if (!base.target || !base.fair) return { reason: 'no fair odds' };
-  const wcP = cnoAmericanToProb(base.fair);
-  if (!cnoPwrShare(wcP, 0.01)) return { reason: 'not a heavy favorite', wcP };
-  // The line's sides, and the books that offer all of them
-  const group = (groupGameRows(base.rows, { betName: 0 }).find(g => g.includes(base.target)) || [base.target]);
-  if (group.length < 2 || group.length > 3) return { reason: 'one-way line', wcP };
-  const sides = [base.target].concat(group.filter(r => r !== base.target));
-  const liqMin = await cnoPwrLiqThreshold();
-  const vigs = [];
-  base.heads.forEach((h, col) => {
-    if (col <= base.fi || !h) return;
-    const cells = sides.map(r => cnoParseGameCell(r.cells[col]));
-    if (cells.some(c => !c)) return;
-    if (cells.some(c => c.liq !== null && isFinite(c.liq) && c.liq < liqMin)) return;
-    vigs.push(cells.reduce((t, c) => t + cnoAmericanToProb(c.odds), 0) - 1);
-  });
-  if (vigs.length < minBooks) return { reason: `${vigs.length} two-sided book${vigs.length === 1 ? '' : 's'} (Min Books ${minBooks})`, wcP };
-  vigs.sort((a, b) => a - b);
-  const mid = Math.floor(vigs.length / 2);
-  const vig = vigs.length % 2 ? vigs[mid] : (vigs[mid - 1] + vigs[mid]) / 2;
-  const pw = read(await cnoFetchGameTable(at(fam + 3)));
-  const pwP = pw.fair ? cnoAmericanToProb(pw.fair) : NaN;
-  const b = cnoPwrBlend(wcP, pwP, vig);
-  if (!b || !(b.share > 0)) return { reason: vig >= CNO_PWR_VIG_NONE ? 'high vig' : 'no change', wcP, vig };
-  return Object.assign(b, { books: vigs.length, minBooks, ok: true });
-}
-// Slip legs: lineId -> { status, b }
-const cnoSlipPwr = new Map();
-function cnoSlipLoadPwr(force) {
-  if (force) cnoSlipPwr.clear();
-  const st = cnoPwrSettings();
-  if (!st.on) { cnoSlipPwr.clear(); return; }
-  const startP = cnoAmericanToProb(st.start);
+function cnoSlipSharpMethod() { return cnoSlipMethodFor('sharp') || cnoSharpMethodFor(cnoSlipCnoKey()); }
+function cnoSlipLoadMeth(force) {
+  if (force) cnoSlipMeth.clear();
+  const m = cnoSlipMethodFor('cno');
+  if (!m) return;
   cnoSlip.legs.forEach(leg => {
-    if (cnoSlipPwr.has(leg.lineId)) return;
-    // Worst-case is the least favorable for a favorite, so a leg whose fair odds aren't past the
-    // start point can't qualify (no page read needed)
-    const p = cnoAmericanToProb(leg.fair);
-    if (!leg.gameUrl || !(p > startP)) { cnoSlipPwr.set(leg.lineId, { status: 'none' }); return; }
+    const own = cnoCnoMethodOfUrl(leg.gameUrl);
+    if (own && own.key === m) return; // its fair odds are already this method's
+    const k = `${leg.lineId}|${m}`;
+    if (cnoSlipMeth.has(k)) return;
     const entry = { status: 'loading' };
-    cnoSlipPwr.set(leg.lineId, entry);
-    cnoPwrForCno(leg.gameUrl, cnoPageMinBooks() || leg.minBooks || 1, force)
-      .then(b => { if (cnoSlipPwr.get(leg.lineId) === entry) Object.assign(entry, b && b.ok ? { status: 'ok', b } : { status: 'none', why: b && b.reason }); })
-      .catch(() => { if (cnoSlipPwr.get(leg.lineId) === entry) entry.status = 'none'; })
+    cnoSlipMeth.set(k, entry);
+    cnoCnoFairFor(leg.gameUrl, m, force)
+      .then(r => { if (cnoSlipMeth.get(k) === entry) Object.assign(entry, r && r.ok ? { status: 'ok', p: r.p, flag: r.flag, why: r.why } : { status: 'none', why: r && r.why }); })
+      .catch(() => { if (cnoSlipMeth.get(k) === entry) entry.status = 'none'; })
       .finally(() => cnoSlipRender(true));
   });
+}
+// A leg's CNO fair chance with the method picked: { p, loading, changed, flag, why }
+function cnoSlipCnoP(leg) {
+  const base = cnoSlipDec(leg.fair) ? 1 / cnoSlipDec(leg.fair) : NaN;
+  const m = cnoSlipMethodFor('cno');
+  if (!m) return { p: base };
+  const own = cnoCnoMethodOfUrl(leg.gameUrl);
+  if (own && own.key === m) return { p: base };
+  const e = cnoSlipMeth.get(`${leg.lineId}|${m}`);
+  if (!e || e.status === 'loading') return { p: base, loading: true };
+  if (e.status === 'ok') return { p: e.p, changed: true, flag: e.flag, why: e.why };
+  return { p: base, flag: cnoMethodShort(own ? own.key : cnoSlipCnoKey(), 'cno'),
+    why: `Couldn't read CNO's ${cnoMethodLabel(m, 'cno')} fair odds for this leg${e.why ? ` (${e.why})` : ''}, so it uses CNO's fair odds as listed.` };
+}
+// The method a link or copy names: your sharps' when they price a leg, else CNO's ('' = CNO's own)
+function cnoSlipMethodName(c) {
+  if (c.sharpCount) { const m = cnoSlipMethodFor('sharp'); return m ? cnoMethodLabel(m, 'sharp') : ''; }
+  const m = cnoSlipMethodFor('cno');
+  return m ? cnoMethodLabel(m, 'cno') : '';
+}
+function cnoSlipLinkMethod(c) {
+  if (c.sharpCount) {
+    // Only where it matters: a leg sent as the sharp books' own odds, or a method other than CNO's
+    const own = c.legs.some(x => x.src === 'sharp' && x.sharp && x.sharp.r && x.sharp.r.mode !== 'weighted' && !x.sharp.r.preLeg);
+    return own || cnoSlipMethodFor('sharp') ? cnoSlipSharpMethod() : '';
+  }
+  return cnoSlipMethodFor('cno');
 }
 
 // ---------- Sharps ----------
@@ -675,7 +790,7 @@ function cnoSlipSharpInfo(leg) {
   if (!set) return null;
   return {
     sport: leg.sport, league: leg.league, set, fvUrl: leg.fvUrl, gameUrl: leg.gameUrl,
-    devigMethod: cnoSharpConfig.devigMethod || 'worstcase',
+    devigMethod: cnoSlipSharpMethod(),
     event: leg.event, market: leg.market, betName: leg.betName, bookName: leg.book,
     tableOdds: leg.odds, cnoFair: leg.fair, dateText: ''
   };
@@ -779,7 +894,7 @@ function cnoSlipAskRemoveGone(gone) {
     cnoSlip.legs = cnoSlip.legs.filter(l => !ids.has(l.lineId));
     ids.forEach(id => cnoSlipSharp.delete(id));
     cnoSlip.oddsEdit = null;
-    if (!cnoSlip.legs.length) { cnoSlip.book = ''; cnoSlip.bookCode = ''; }
+    if (!cnoSlip.legs.length) { cnoSlip.book = ''; cnoSlip.bookCode = ''; cnoSlip.method = ''; }
     cnoSlipSave();
     cnoSlipRender(true);
   });
@@ -810,6 +925,32 @@ function cnoSlipBetUrl() {
   return `https://crazyninjaodds.com/site/redirect/deeplink.aspx?line_id=${cnoSlip.legs.map(l => l.lineId).join(',')}`;
 }
 
+// ----------------------------------------------------
+// Caesars parlays: CNO can't build the link when a leg is an alternate spread/total, and its deeplink
+// page says so instead of sending you on. Before showing the slip's links (and before Copy for
+// Discord), the deeplink is read quietly in the background without following the redirect, so
+// Caesars never opens. A working link redirects; a bad one is CNO's page with the message. Anything
+// else (a network error, CNO's deeplink intro page) counts as fine. Kept for 10 minutes per link.
+// ----------------------------------------------------
+const CNO_CZR_BAD_RE = /deeplink isn[\u2019']?t supported for this parlay|can[\u2019']?t be auto-added to the betslip/i;
+const cnoCzrChecks = new Map(); // url -> { at, bad (true/false/undefined while checking), promise }
+function cnoSlipIsCzrParlay() {
+  if (!cnoSlip || !cnoSlip.legs || cnoSlip.legs.length < 2) return false;
+  return /caesars/i.test(String(cnoSlip.book || '')) || /^CZR\b/i.test(String(cnoSlip.bookCode || ''));
+}
+function cnoCzrLinkCheck(url) {
+  const hit = cnoCzrChecks.get(url);
+  if (hit && Date.now() - hit.at < 600000) return hit;
+  const entry = { at: Date.now(), bad: undefined, promise: null };
+  entry.promise = fetch(url, { credentials: 'include', redirect: 'manual', cache: 'no-store' })
+    .then(r => (r.type === 'opaqueredirect' || !r.ok ? false : r.text().then(t => CNO_CZR_BAD_RE.test(t))))
+    .catch(() => false)
+    .then(bad => { entry.bad = bad; return bad; });
+  cnoCzrChecks.set(url, entry);
+  return entry;
+}
+const CNO_CZR_BAD_MSG = "Caesars can't add this parlay automatically: at least one leg is an alternate spread/total. Open Caesars and add the legs manually.";
+
 function cnoSlipShownOdds(c) {
   return cnoSlipAmerican(c.product);
 }
@@ -819,22 +960,41 @@ function cnoSlipDeviggerUrl(c) {
   const sgp = c.sgp;
   // Sharp legs: an average set sends its books' own odds (AVGB), a weighted one its pooled fair odds
   const fairs = c.legs.map(x => {
-    if (!sgp && x.src !== 'sharp' && x.pwr) return cnoExactAmerican(x.p); // power-adjusted (blended) fair odds
-    if (sgp || x.src !== 'sharp') return x.leg.fair;
+    if (sgp) return x.leg.fair;
+    // CNO's fair odds with another method: the worked-out price
+    if (x.src !== 'sharp') return x.cnoChanged && isFinite(x.cnoP) ? cnoExactAmerican(x.cnoP) : x.leg.fair;
     const r = x.sharp && x.sharp.r;
-    return r && r.mode !== 'weighted' ? cnoSharpAvgbLeg(r) : cnoExactAmerican(x.p);
+    return r && r.mode !== 'weighted' && !r.preLeg ? cnoSharpAvgbLeg(r) : cnoExactAmerican(x.p);
   });
+  // The NSL Devigger does probit itself: an average set's legs go there as the sharp books' own odds
+  const nslFairs = c.legs.map((x, i) => {
+    const r = !sgp && x.src === 'sharp' && x.sharp && x.sharp.r;
+    return r && r.mode !== 'weighted' && r.preLeg ? cnoSharpAvgbLeg(r) : fairs[i];
+  });
+  const mName = sgp ? '' : cnoSlipMethodName(c).replace(/\*/g, ''); // (no * in a link Discord shows)
   const desc = c.legs.map(x => {
     const l = x.leg;
     const s = cnoBuildDeviggerLegOdds('x', l.event, l.market, l.betName, [l.sport, l.league].filter(Boolean).join(' - '));
     return (s.split('//')[1] || '').trim();
-  }).filter(Boolean).join(' | ') + (!sgp && c.sharpCount ? ' | Sharps' : '') + (!sgp && c.legs.some(x => x.pwr) ? ' | Power-adjusted favorites' : '');
+  }).filter(Boolean).join(' | ') + (!sgp && c.sharpCount ? ' | Sharps' : '') + (mName ? ` | ${mName}` : '');
   const legOdds = `${fairs.join(',')}     // ${desc}`.replace(/%/g, '_PCT_');
   const p = new URLSearchParams({ autofill: '1', LegOdds: legOdds });
+  if (nslFairs.some((f, i) => f !== fairs[i])) p.set('NslLegOdds', `${nslFairs.join(',')}     // ${desc}`.replace(/%/g, '_PCT_'));
   if (!sgp) {
     // Each leg's odds, comma separated (the Devigger builds the parlay from them)
-    p.set('FinalOdds', c.legs.map(x => cnoShareSignedOdds(x.leg.odds)).join(','));
+    // Risk-free / Bet & Get: "#=133,124,118;r=.7x" (the Devigger takes the legs' odds after #=);
+    // Odds Surge, full wager boost and Win & Get: the boosted parlay odds
+    const list = c.legs.map(x => cnoShareSignedOdds(x.leg.odds)).join(',');
+    if ((c.promo === 'risk' || c.promo === 'betget') && c.conv > 0) p.set('FinalOdds', `#=${list.replace(/\+/g, '')};${c.promo === 'risk' ? 'r' : 'n'}=${cnoPromoX(c.conv)}x`);
+    else if (c.boostedAm && c.promo !== 'boost') p.set('FinalOdds', c.boostedAm.replace('+', ''));
+    else p.set('FinalOdds', list);
     if (c.boost > 0) { p.set('Boost_Bool', '1'); p.set('Boost_Text', String(c.boost)); p.set('Boost_Type', '0'); }
+    // The devig method: CNO's Devigger ticks it (probit it skips: those fair odds are already worked
+    // out); the NSL Devigger link carries it, probit included
+    const dm = cnoSlipLinkMethod(c);
+    if (dm) p.set('DevigMethod', dm);
+    // The voids (with a promo on): the NSL Devigger reads them; CNO's Devigger ignores them
+    try { if (typeof cnoSlipVoidParams === 'function') cnoSlipVoidParams(c).forEach(([k, v]) => p.set(k, v)); } catch (e) { /* ignore */ }
   }
   return `http://crazyninjamike.com/Public/sportsbooks/sportsbook_devigger.aspx?${p.toString()}`;
 }
@@ -849,33 +1009,64 @@ function cnoSlipParlayScope() {
   return '';
 }
 
-function cnoSlipShareText(c) {
+function cnoSlipShareText(c, fit) {
+  const m = cnoSlipMethodFor('cno');
+  return m && typeof cnoWithAbbr === 'function' ? cnoWithAbbr(cnoMethodAbbrFor(m), () => cnoSlipShareTextNow(c, fit)) : cnoSlipShareTextNow(c, fit);
+}
+function cnoSlipShareTextNow(c, fit) {
+  const fo = fit || {};
+  // A Caesars parlay CNO can't link (alternate lines): no bet links, a note instead
+  const betUrl = c.czrBad ? '' : cnoSlipBetUrl();
   const pct1 = (x) => `${(x * 100).toFixed(1)}%`;
   const sign1 = (x) => `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%`;
   const n = cnoSlip.legs.length;
   const odds = cnoSlipShownOdds(c);
-  const boosted = c.boost > 0 ? cnoSlipAmerican(c.bd) : '';
+  const boosted = c.boostedAm;
+  const tag = cnoShareTagLine({ book: cnoSlip.book, legs: cnoSlip.legs.map(l => ({ sport: l.sport, league: l.league })),
+    promo: c.promo === 'boost' ? (c.boost > 0 ? 'boost' : 'ev') : c.promo, val: c.val });
   // One leg: the header the Calc popup's copy uses (bet, market, event and time)
   const one = n === 1 ? cnoSlip.legs[0] : null;
   const w1 = one ? cnoSlipWhenParts(one) : null;
-  const promoHead = c.promo === 'free' ? { promoLabel: 'Free Bet' } : c.promo === 'risk' ? { promoLabel: 'Risk-Free' } : {};
+  const promoHead = { tag };
   const lines = cnoShareHeaderLines(Object.assign(one
     ? { book: cnoSlip.book, betName: one.betName, market: one.market, odds, boosted, boostPct: c.boost,
-        url: cnoSlipBetUrl(), event: one.event, dateText: w1.time ? `${w1.day} at ${w1.time}` : '' }
+        url: betUrl, event: one.event, dateText: w1.time && !fo.noTime ? `${w1.day} at ${w1.time}` : w1.day }
     : { book: cnoSlip.book, betName: `${cnoSlipParlayScope()}${n}-leg parlay`, market: '', odds, boosted, boostPct: c.boost,
-        url: cnoSlipBetUrl(), event: '', dateText: '' }, promoHead));
+        url: betUrl, event: '', dateText: '' }, promoHead));
   // The big line: EV and QK (a free bet: its conversion), then what it assumes
   lines.push(cnoShareHeadline(c.ev, c.kellyFull, c.promo === 'free' ? { conversion: true } : {}));
-  if (c.promo === 'risk') lines.push(cnoShareNote(`**using ${Math.round(c.conv * 100)}% conversion*`));
-  else if (boosted) lines.push(cnoShareNote(`*boosted to ${boosted}*`));
+  if (c.promo === 'risk') lines.push(cnoShareNote(`**using ${cnoPromoFmt('risk', c.conv * 100)} conversion*`));
+  else if (c.promo === 'betget') lines.push(cnoShareNote(`**using ${cnoPromoFmt('betget', c.conv * 100)} reward*`));
+  else if (c.promo === 'winget' && boosted) lines.push(cnoShareNote(`**using ${cnoPromoFmt('winget', c.val)} reward*`));
+  // The voids counted (with a promo on): what EV would be without them, and the promo's rules
+  if (c.voids && typeof cnoSlipVoidNote === 'function') { const vn = cnoSlipVoidNote(c); if (vn) lines.push(cnoShareNote(vn)); }
   // Priced by your sharps: CNO's comparison right under it, the EV linked to the Devigger with every
   // leg at CNO's fair odds
   if (c.sharpCount && typeof cnoShareCnoLine === 'function') {
-    const pCno = c.legs.reduce((t, x) => t / cnoSlipDec(x.leg.fair), 1);
-    const pe = cnoPromoEv(pCno, c.bd, c.promo, c.conv);
-    const cnoC = Object.assign({}, c, { legs: c.legs.map(x => Object.assign({}, x, { src: 'cno' })), sharpCount: 0 });
-    const line = cnoShareCnoLine('', '', cnoSlipDeviggerUrl(cnoC), { fair: cnoSlipAmerican(1 / pCno), ev: pe.ev, kellyFull: pe.kellyFull, conv: c.promo === 'free' });
+    const pCno = c.legs.reduce((t, x) => t * x.cnoP, 1);
+    let pe = cnoPromoEv(pCno, c.bd, c.promo, c.conv);
+    const cnoC = Object.assign({}, c, { legs: c.legs.map(x => Object.assign({}, x, { src: 'cno', p: x.cnoP })), sharpCount: 0, voids: null });
+    // With voids: the line has to match where its link goes. NSL Devigger chosen: CNO's numbers count
+    // the same voids and the link opens the NSL Devigger with them; CNO's Devigger (which can't take
+    // voids): CNO's numbers ignore them, as its page will
+    const nslOn = typeof cnoUseNsl === 'function' && cnoUseNsl();
+    if (c.voids && nslOn && typeof cnoSlipApplyVoids === 'function') {
+      try {
+        const vc = Object.assign({}, cnoC, { legs: cnoC.legs.map(x => Object.assign({}, x, { p: x.cnoP })), P: pCno, ev: pe.ev, kellyFull: pe.kellyFull });
+        cnoSlipApplyVoids(vc);
+        if (vc.voids) { pe = { ev: vc.ev, kellyFull: vc.kellyFull }; Object.assign(cnoC, { legs: vc.legs, voids: vc.voids }); }
+      } catch (e) { /* ignore */ }
+    }
+    const cnoUrl = cnoSlipDeviggerUrl(cnoC);
+    const cnoLink = nslOn && typeof cnoDeviggerShareUrl === 'function' ? cnoDeviggerShareUrl(cnoUrl) : cnoUrl;
+    const line = cnoShareCnoLine('', '', cnoLink, { fair: cnoSlipAmerican(1 / pCno), ev: pe.ev, kellyFull: pe.kellyFull, conv: c.promo === 'free' });
     if (line) lines.push(line);
+  }
+  // A Caesars parlay CNO can't link: a blank line, then the note in place of the Open Bet link
+  if (c.czrBad) lines.push('', "-# **NO LINK**:  Caesars can't add this parlay automatically (alt spread/totals). Open Caesars and add legs manually/use QuickPickBot in thread.");
+  else {
+    const openBet = cnoShareOpenBetLine(cnoSlip.book, betUrl);
+    if (openBet) lines.push(openBet);
   }
   lines.push('');
 
@@ -896,7 +1087,9 @@ function cnoSlipShareText(c) {
     && /\bTot\b/.test(cnoAbbreviateMarket(l.market)) && !/\b(team|player|plr)\b/i.test(String(l.market || ''));
   const names = c.legs.map(x => {
     const l = x.leg;
-    const bet = String(l.betName || '').replace(/\bOver\s+(?=[+-]?\d)/gi, 'o').replace(/\bUnder\s+(?=[+-]?\d)/gi, 'u');
+    let bet = String(l.betName || '').replace(/\bOver\s+(?=[+-]?\d)/gi, 'o').replace(/\bUnder\s+(?=[+-]?\d)/gi, 'u');
+    // Too long for Discord: player first names to initials
+    if (fo.initials && (/^player\b/i.test(String(l.market || '')) || /\bPlr\b/.test(cnoAbbreviateMarket(l.market)))) bet = cnoShareInitial(bet);
     if (isGameTotal(l)) {
       const ev = cnoAbbreviateEvent(l.event, [l.sport, l.league].filter(Boolean).join(' - '));
       const pre = cnoAbbreviateMarket(l.market).replace(/\s*\bTot\b.*$/, '').trim();
@@ -906,19 +1099,23 @@ function cnoSlipShareText(c) {
   });
   // "0.0%" rather than "-0.0%" when it rounds to nothing
   const evTxt = (x) => (Math.abs(x * 100) < 0.05 ? '0.0%' : sign1(x));
+  // Parlays: each leg's sport emoji in place of the bullet, and its league when the legs' leagues differ
+  const mixedLeagues = n > 1 && new Set(c.legs.map(x => String(x.leg.league || '').trim())).size > 1;
   c.legs.forEach((x, i) => {
     const l = x.leg;
     const fv = cnoSlipAmerican(1 / x.p);
     const w = cnoSlipWhenParts(l);
-    const when = cnoShareWhen(`${w.day} at ${w.time}`);
+    const when = fo.noTime || !w.time ? w.day : cnoShareWhen(`${w.day} at ${w.time}`); // too long for Discord: the day only
     const ev = isGameTotal(l) ? '' : cnoAbbreviateEvent(l.event, [l.sport, l.league].filter(Boolean).join(' - '));
     // Two lines per leg:
     //    **•  New York Jets +3 Spread -117**
     // -# ⠀⠀⠀DEN @ NYJ · Sun Dec 13 @ 1PM ET  |  `FV -120  EV +1.0%`  based on PN (FV -120, 3.1% vig) 100%
     // ("-#" must start the line, so the indent is blank braille characters, U+2800: Discord keeps
     // them, unlike spaces)
-    lines.push(`   **•  ${names[i]} ${cnoShareSignedOdds(l.odds)}**`);
-    let basis = 'CNO';
+    // (one league: the tag line already says it, so plain bullets)
+    const legIcon = mixedLeagues ? cnoDiscordSportIcon(l.sport, l.league) : '';
+    lines.push(legIcon ? `   ${legIcon}  **${names[i]} ${cnoShareSignedOdds(l.odds)}**` : `   **•  ${names[i]} ${cnoShareSignedOdds(l.odds)}**`);
+    let basis = x.cnoFlag ? `CNO ${x.cnoFlag}` : 'CNO'; // a leg on CNO's worst-case (probit couldn't price it)
     if (x.src === 'sharp' && x.sharp.r) {
       const used = x.sharp.r.books.filter(b => b.usable);
       const books = used.map(b => {
@@ -930,15 +1127,17 @@ function cnoSlipShareText(c) {
       }).join(', ');
       if (books) basis = books;
     }
-    if (x.pwr) basis += `, power-adjusted ${Math.round(x.pwr.share * 100)}%`;
-    const where = [ev, when].filter(Boolean).join(' · ');
-    lines.push(`-# \u2800\u2800\u2800${where ? `${where}  |  ` : ''}\`FV ${fv}  EV ${evTxt(x.ev)}\`  based on ${basis}`);
+    const where = [mixedLeagues ? String(l.league || '').trim() : '', ev, when].filter(Boolean).join(' · ');
+    // 🥷 priced by CNO, 🔪 by your sharps
+    const vt = c.voids && typeof cnoSlipVoidLegText === 'function' ? cnoSlipVoidLegText(x) : '';
+    lines.push(`-# \u2800\u2800\u2800${where ? `${where}  |  ` : ''}\`FV ${fv}  EV ${evTxt(x.ev)}${vt ? `  ${vt}` : ''}\`  based on ${x.src === 'sharp' ? '\u{1F52A}' : '\u{1F977}'} ${basis}`);
   });
   lines.push('');
   const fairAm = cnoSlipAmerican(1 / c.P);
+  const fvIcon = !c.sharpCount ? '\u{1F977}' : c.sharpCount === n ? '\u{1F52A}' : '\u{1F977}\u{1F52A}';
   lines.push(c.sharpCount
-    ? cnoShareFvLine('Sharps', fairAm, c.P, cnoSlipAmerican(1 / c.legs.reduce((t, x) => t / cnoSlipDec(x.leg.fair), 1)))
-    : cnoShareFvLine('', fairAm, c.P));
+    ? cnoShareFvLine('Sharps', fairAm, c.P, cnoSlipAmerican(1 / c.legs.reduce((t, x) => t * x.cnoP, 1)), fvIcon)
+    : cnoShareFvLine('', fairAm, c.P, fvIcon));
   if (c.promo !== 'free') lines.push(cnoShareKelly(c.kellyFull, pct1(c.fb))); // a free bet has no stake to size
   return lines.concat(cnoShareFooterLines(cnoSlipDeviggerUrl(c))).join('\n');
 }
@@ -1010,6 +1209,9 @@ function cnoSlipOddsHtml(odds, boosted) {
 
 function cnoSlipRender(force) {
   try { if (cnoSlipOnPage()) cnoSlipMarkSameGame(); } catch (e) { /* ignore */ }
+  // A Caesars parlay: check its link now (even with the slip minimized), so the answer is ready
+  // before the slip's buttons or Copy for Discord need it
+  try { if (cnoSlipIsCzrParlay()) cnoCzrLinkCheck(cnoSlipBetUrl()); } catch (e) { /* ignore */ }
   try { cnoSlipRenderNow(force); } catch (e) {
     cnoSlipRenderSig = ''; // try again on the next pass
     const msg = String((e && e.stack) || e);
@@ -1044,11 +1246,13 @@ function cnoSlipRenderNow(force) {
       if (cnoSlipUi.sharp) setTimeout(() => cnoSlipLoadSharp(), 0);
     }
   }
-  try { cnoSlipLoadPwr(); } catch (e) { /* ignore */ }
+  try { cnoSlipLoadMeth(); } catch (e) { /* ignore */ }
+  try { if (typeof cnoSlipVoidLoad === 'function') cnoSlipVoidLoad(); } catch (e) { /* ignore */ }
   const c = cnoSlipCalc();
   const sig = JSON.stringify([cnoSlip, typeof apRankingsMap !== 'undefined' ? apRankingsMap.size : 0, cnoSlipOddsLoad.size, !!userSettings.hideEvSlipWhenEmpty, cnoSlipUi.open, cnoSlipUi.sharp, cnoSharpShowBetSize, cnoSlipKelly,
     Array.from(cnoSlipSharp.entries()).map(([k, v]) => [k, v.status, v.p]),
-    cnoPwrSettings(), Array.from(cnoSlipPwr.entries()).map(([k, v]) => [k, v.status, v.b && v.b.p])]);
+    cnoSlipCnoKey(), Array.from(cnoSlipMeth.entries()).map(([k, v]) => [k, v.status, v.p]),
+    typeof cnoSlipVoidSig === 'function' ? cnoSlipVoidSig() : 0]);
   if (!force && sig === cnoSlipRenderSig) return;
   cnoSlipRenderSig = sig;
 
@@ -1089,18 +1293,17 @@ function cnoSlipRenderNow(force) {
     bar.appendChild(cnoSlipEl('span', 'cno-slip-bar-hint', 'Add bets with +'));
   } else {
     // Phone with a boost on a narrow screen: "Slip", so the crossed-out odds still fit
-    const tight = (c.boost > 0 || c.promo === 'free' || c.promo === 'risk') && typeof lhMobileOn === 'function' && lhMobileOn() && window.innerWidth < 380;
+    const tight = (!!c.boostedAm || c.promo !== 'boost') && typeof lhMobileOn === 'function' && lhMobileOn() && window.innerWidth < 380;
     bar.appendChild(cnoSlipEl('span', 'cno-slip-ttl-text', tight ? 'Slip' : 'EV Bet Slip'));
     bar.appendChild(cnoSlipEl('span', 'cno-slip-pill-book', cnoSlip.bookCode));
     // The promo, in the boost tag's place: "+30%" / "FREE" / "RISK FREE"
-    if (c.promo === 'free') bar.appendChild(cnoSlipEl('span', 'cno-slip-boost-tag cno-slip-promo-tag', 'FREE'));
-    else if (c.promo === 'risk') bar.appendChild(cnoSlipEl('span', 'cno-slip-boost-tag cno-slip-promo-tag', 'RISK FREE'));
-    else if (c.boost > 0) bar.appendChild(cnoSlipEl('span', 'cno-slip-boost-tag', typeof lhMobileOn === 'function' && lhMobileOn() ? `+${c.boost}%` : `+${c.boost}% boost`));
+    const ptag = cnoPromoTag(c.promo, c.val, typeof lhMobileOn === 'function' && lhMobileOn());
+    if (ptag) bar.appendChild(cnoSlipEl('span', `cno-slip-boost-tag${/^(free|risk|betget|winget)$/.test(c.promo) ? ' cno-slip-promo-tag' : ''}`, ptag));
     const right = cnoSlipEl('span', 'cno-slip-bar-right');
     if (c.sgp) right.appendChild(cnoSlipEl('span', 'cno-slip-sgp', 'SGP'));
     else {
       const odds = cnoSlipShownOdds(c);
-      const boosted = c.boost > 0 ? cnoSlipAmerican(c.bd) : '';
+      const boosted = c.boostedAm;
       const o = cnoSlipEl('span', 'cno-slip-pill-odds');
       o.innerHTML = cnoSlipOddsHtml(odds, boosted);
       right.appendChild(o);
@@ -1203,10 +1406,11 @@ function cnoSlipBuildPanel(panel, c) {
   top.appendChild(left);
   if (!c.sgp) {
     const right = cnoSlipEl('span', 'cno-slip-parlay-odds');
-    right.innerHTML = cnoSlipOddsHtml(cnoSlipShownOdds(c), c.boost > 0 ? cnoSlipAmerican(c.bd) : '');
+    right.innerHTML = cnoSlipOddsHtml(cnoSlipShownOdds(c), c.boostedAm);
     top.appendChild(right);
   }
   panel.appendChild(top);
+  requestAnimationFrame(() => cnoSlipFitParlay(top));
   // Tiles: EV%, QK, FBC, Fair odds
   if (c.sgp) {
     panel.appendChild(cnoSlipEl('div', 'cno-slip-sgp-note', 'Same game parlay: the legs are correlated (one result makes another more or less likely), so multiplying their chances would be wrong. The book prices them together, so combined odds and EV% aren\'t shown.'));
@@ -1221,10 +1425,12 @@ function cnoSlipBuildPanel(panel, c) {
       return tl;
     };
     const sharpLbl = c.sharpCount ? (c.sharpCount === n ? 'Sharp ' : `Sharp (${c.sharpCount} of ${n}) `) : '';
-    const evLabel = c.promo === 'free' ? `${sharpLbl}FBC` : `${sharpLbl}EV%${c.promo === 'risk' ? ` (risk-free, ${Math.round(c.conv * 100)}%)` : ''}`;
+    const evLabel = c.promo === 'free' ? `${sharpLbl}FBC` : `${sharpLbl}EV%${c.promo === 'risk' ? ` (risk-free, ${cnoPromoFmt('risk', c.conv * 100)})` : c.promo === 'betget' && c.conv > 0 ? ` (Bet & Get, ${cnoPromoFmt('betget', c.conv * 100)})` : ''}`;
     const evVal = !isFinite(c.ev) ? '—' : (c.promo === 'free' ? `${(c.ev * 100).toFixed(1)}%` : cnoFmtPct(c.ev, true));
-    const evTile = tile(evLabel, evVal, c.promo === 'free' ? '' : (c.ev > 0 ? 'cno-pos' : (c.ev < 0 ? 'cno-neg' : '')), c.loading ? 'Loading sharps…' : undefined, 'cno-sharp-tile-main');
-    if (c.boost > 0) evTile.querySelector('.cno-sharp-tile-label').appendChild(cnoSlipEl('div', 'cno-sharp-tile-boost', `(${c.boost}% boost)`));
+    const voidSub = c.voids ? `${c.promo === 'free' ? `${(c.voids.evNoVoid * 100).toFixed(1)}%` : cnoFmtPct(c.voids.evNoVoid, true)} ignoring voids` : (c.voidLoading ? 'Checking voids…' : undefined);
+    const evTile = tile(evLabel, evVal, c.promo === 'free' ? '' : (c.ev > 0 ? 'cno-pos' : (c.ev < 0 ? 'cno-neg' : '')), c.loading ? 'Loading sharps…' : voidSub, 'cno-sharp-tile-main');
+    const tileSub = c.promo === 'winget' ? (c.boostedAm ? `(Win & Get ${cnoPromoFmt('winget', c.val)})` : '') : (c.boostedAm ? `(${cnoPromoTag(c.promo, c.val)})` : '');
+    if (tileSub) evTile.querySelector('.cno-sharp-tile-label').appendChild(cnoSlipEl('div', 'cno-sharp-tile-boost', tileSub));
     // Free bet: "Free bet conversion", "Free bet conv." or "FBC", whichever fits the tile (content.css)
     if (c.promo === 'free') {
       const lbl = evTile.querySelector('.cno-sharp-tile-label');
@@ -1258,6 +1464,8 @@ function cnoSlipBuildPanel(panel, c) {
     tile('FBC', isFinite(c.fb) ? `${(c.fb * 100).toFixed(1)}%` : '—');
     tile('Fair odds', isFinite(c.P) ? cnoSlipAmerican(1 / c.P) : '—', '', isFinite(c.P) ? `${(c.P * 100).toFixed(c.P < 0.01 ? 2 : 1)}% to hit` : '');
     panel.appendChild(tiles);
+    // Voids (with a promo on): the chances, DraftKings' minimums, "promo comes back"
+    try { const vr = typeof cnoSlipVoidRows === 'function' ? cnoSlipVoidRows(c) : null; if (vr) panel.appendChild(vr); } catch (e) { console.warn("CNO's Little Helper: slip void rows", e); }
   }
 
   // Profit boost, and CNO / Sharps
@@ -1286,8 +1494,17 @@ function cnoSlipBuildPanel(panel, c) {
     e.preventDefault();
     cnoSlipRefreshOdds();
     if (cnoSlipUi.sharp) cnoSlipLoadSharp(true);
-    cnoSlipPwr.clear(); cnoPwrCnoCache.clear();
+    cnoSlipMeth.clear(); cnoCnoMethCache.clear();
+    try { if (typeof cnoSlipVoidReset === 'function') cnoSlipVoidReset(); } catch (err) { /* ignore */ }
   });
+  // Devig method: CNO's to start; another one works the EV out again (kept until the slip is cleared)
+  sw.appendChild(cnoMethodSelect(cnoSlipUi.sharp ? 'sharp' : 'cno', cnoSlipCnoKey(), cnoSlip.method || '', (v) => {
+    cnoSlip.method = v;
+    cnoSlipSave();
+    cnoSlipSharp.clear();
+    if (cnoSlipUi.sharp) cnoSlipLoadSharp();
+    cnoSlipRender(true);
+  }));
   sw.appendChild(rf);
   opts.appendChild(sw);
   if (opts.childElementCount) panel.appendChild(opts);
@@ -1301,7 +1518,7 @@ function cnoSlipBuildPanel(panel, c) {
     stale.appendChild(cnoSlipEl('span', 'cno-slip-stale-text', `${age} They may have moved.`));
     const go = cnoSlipEl('button', 'cno-slip-stale-btn', 'Refresh');
     go.type = 'button';
-    go.addEventListener('click', (e) => { e.preventDefault(); cnoSlipRefreshOdds(); if (cnoSlipUi.sharp) cnoSlipLoadSharp(true); cnoSlipPwr.clear(); cnoPwrCnoCache.clear(); });
+    go.addEventListener('click', (e) => { e.preventDefault(); cnoSlipRefreshOdds(); if (cnoSlipUi.sharp) cnoSlipLoadSharp(true); cnoSlipMeth.clear(); cnoCnoMethCache.clear(); });
     stale.appendChild(go);
     panel.appendChild(stale);
   }
@@ -1326,6 +1543,7 @@ function cnoSlipBuildPanel(panel, c) {
     if (l.market) bet.appendChild(cnoSlipEl('span', 'cno-slip-leg-market', ` | ${l.market}`));
     mid.appendChild(bet);
     if (l.gone) mid.appendChild(cnoSlipEl('div', 'cno-slip-gone', 'Market no longer offered'));
+    try { const vc = typeof cnoSlipVoidChips === 'function' ? cnoSlipVoidChips(x) : null; if (vc) mid.appendChild(vc); } catch (e) { /* ignore */ }
     row.appendChild(mid);
     row.classList.toggle('cno-slip-leg-gone', !!l.gone);
     const right = cnoSlipEl('div', 'cno-slip-leg-right');
@@ -1346,12 +1564,13 @@ function cnoSlipBuildPanel(panel, c) {
         oddsLine.appendChild(tag);
       }
     }
-    // Power for heavy favorites: a quiet tag; the numbers show on hover (desktop) or a tap (phone)
-    if (x.pwr && x.pwr.share > 0) {
-      const pt = cnoSlipEl('span', 'cno-slip-cno-badge cno-pwr-tag', cnoPwrTagText(x.pwr));
-      cnoSlipBadgeExplain(pt, x.pwr.text || cnoPwrExplain(x.pwr, `${x.pwr.books} books two-sided (Min Books ${x.pwr.minBooks})`));
-      oddsLine.appendChild(pt);
-    }
+    // Another devig method on CNO's fair odds: a leg it couldn't price that way is tagged with the
+    // method it uses instead ("WC"); hover or tap says why
+    if (x.src !== 'sharp' && x.cnoFlag) {
+      const mt = cnoSlipEl('span', 'cno-slip-cno-badge cno-meth-tag', x.cnoFlag);
+      cnoSlipBadgeExplain(mt, x.cnoWhy || '');
+      oddsLine.appendChild(mt);
+    } else if (x.src !== 'sharp' && x.cnoLoading) oddsLine.appendChild(cnoSlipEl('span', 'cno-slip-cno-badge', '…'));
     oddsLine.appendChild(cnoSlipEl('span', 'cno-slip-leg-oddsval', cnoShareSignedOdds(l.odds)));
     if (l.prevOdds && l.prevOdds !== l.odds) {
       const up = (cnoSlipDec(l.odds) || 0) > (cnoSlipDec(l.prevOdds) || 0);
@@ -1409,7 +1628,9 @@ function cnoSlipBuildPanel(panel, c) {
   const a1 = cnoSlipEl('div', 'cno-slip-actions cno-slip-actions-main');
   const open = cnoSlipEl('a', 'cno-slip-action cno-slip-action-big');
   open.href = url;
-  open.target = '_blank';
+  // iPhone: the same tab, so the tap hands the link straight to the book's app (a new tab gets
+  // stuck on CNO's forwarding page)
+  if (!(typeof cnoIsIos === 'function' && cnoIsIos())) open.target = '_blank';
   open.rel = 'noopener';
   open.innerHTML = `${CNO_SLIP_OPEN_SVG}<span>Open at ${book}</span>`;
   a1.appendChild(open);
@@ -1418,10 +1639,30 @@ function cnoSlipBuildPanel(panel, c) {
   qr.innerHTML = `${CNO_SLIP_QR_SVG}<span>QR</span>`;
   qr.addEventListener('click', (e) => {
     e.preventDefault();
-    openQrPopup(url, book, { event: `${n}-leg ${c.sgp ? 'same game parlay' : 'parlay'}`, betName: cnoSlip.legs.map(l => l.betName).join(', '), odds: c.sgp ? '' : (c.boost > 0 ? cnoSlipAmerican(c.bd) : cnoSlipShownOdds(c)) });
+    openQrPopup(url, book, { event: `${n}-leg ${c.sgp ? 'same game parlay' : 'parlay'}`, betName: cnoSlip.legs.map(l => l.betName).join(', '), odds: c.sgp ? '' : (c.boostedAm || cnoSlipShownOdds(c)) });
   });
   a1.appendChild(qr);
   panel.appendChild(a1);
+  // Caesars parlays: grayed out while the link is checked, and for good if CNO can't build it
+  if (cnoSlipIsCzrParlay()) {
+    const note = cnoSlipEl('div', 'cno-slip-czr-note', CNO_CZR_BAD_MSG);
+    note.hidden = true;
+    panel.appendChild(note);
+    const setState = (bad) => {
+      const off = bad !== false; // checking, or bad
+      [open, qr].forEach(el => { el.classList.toggle('cno-off', off); el.setAttribute('aria-disabled', off ? 'true' : 'false'); });
+      if (off) open.removeAttribute('href'); else open.href = url;
+      open.title = qr.title = bad ? CNO_CZR_BAD_MSG : (off ? 'Checking the Caesars link…' : '');
+      note.hidden = !bad;
+    };
+    const chk = cnoCzrLinkCheck(url);
+    setState(chk.bad);
+    if (chk.bad === undefined) chk.promise.then(bad => { if (open.isConnected) setState(bad); });
+    // Clicks while it's off do nothing (the QR's own handler is skipped too)
+    const stop = (e) => { if (open.classList.contains('cno-off')) { e.preventDefault(); e.stopImmediatePropagation(); } };
+    open.addEventListener('click', stop, true);
+    qr.addEventListener('click', (e) => { if (qr.classList.contains('cno-off')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  }
 
   const a2 = cnoSlipEl('div', 'cno-slip-actions');
   const off = c.sgp || !isFinite(c.ev);
@@ -1450,7 +1691,14 @@ function cnoSlipBuildPanel(panel, c) {
       label.textContent = ok ? 'Copied ✓' : 'Copy failed';
       setTimeout(() => { if (label.isConnected) label.textContent = cnoDiscordCopyLabel(); }, 1600);
     };
-    try { navigator.clipboard.writeText(cnoSlipShareText(c)).then(() => { done(true); cnoOpenDiscordChannel(); }, () => done(false)); } catch (err) { done(false); }
+    const copy = (czrBad) => {
+      const cc = czrBad ? Object.assign({}, c, { czrBad: true }) : c;
+      try { navigator.clipboard.writeText(cnoDiscordFit((o) => cnoSlipShareText(cc, o))).then(() => { done(true); cnoOpenDiscordChannel(); }, () => done(false)); } catch (err) { done(false); }
+    };
+    // Caesars parlays: the answer the slip's buttons already have (never a new check, never a wait;
+    // still checking counts as fine)
+    const known = cnoSlipIsCzrParlay() ? cnoCzrChecks.get(cnoSlipBetUrl()) : null;
+    copy(!!(known && known.bad));
   });
   cnoDiscordCopyHold(cp);
   a2.appendChild(cp);
@@ -1699,15 +1947,18 @@ function cnoMarketOddsView(d, opts = {}) {
       if (!v) { td.textContent = '—'; td.classList.add('cno-mkt-none'); }
       else {
         td.appendChild(document.createTextNode(v.odds));
-        if (pct && pctOf(v.odds)) td.appendChild(cnoSlipEl('span', 'cno-mkt-pct', ` ${pctOf(v.odds)}`));
-        if (v.liq !== null && v.liq !== undefined) td.appendChild(cnoSlipEl('div', 'cno-mkt-liq', `$${Math.round(v.liq).toLocaleString()}`));
+        // Under the odds, small: "58.7% | $4,525" (the % for books priced in %, then the liquidity)
+        const sub = [];
+        if (pct && pctOf(v.odds)) sub.push(pctOf(v.odds));
+        if (v.liq !== null && v.liq !== undefined) sub.push(`$${Math.round(v.liq).toLocaleString()}`);
+        if (sub.length) td.appendChild(cnoSlipEl('div', 'cno-mkt-liq', sub.join(' | ')));
       }
       tr.appendChild(td);
     });
     if (fvOn) {
       const fv = mark ? bookFv(vals) : '';
       const td = cnoSlipEl('td', 'cno-r cno-mkt-fvcol' + (fv ? '' : ' cno-mkt-none'), fv || (mark ? '—' : ''));
-      if (fv && pct && pctOf(fv)) td.appendChild(cnoSlipEl('span', 'cno-mkt-pct', ` ${pctOf(fv)}`));
+      if (fv && pct && pctOf(fv)) td.appendChild(cnoSlipEl('div', 'cno-mkt-liq', pctOf(fv)));
       tr.appendChild(td);
     }
     return tr;
@@ -1807,13 +2058,15 @@ document.addEventListener('pointerdown', (e) => {
   if (m && m.classList.contains('cno-slip-mkt') && typeof lhMobileOn === 'function' && lhMobileOn() && !m.contains(e.target) && !(e.target.closest && e.target.closest('.cno-slip-leg-odds'))) cnoSlipMiniHide();
 }, true);
 
-// Phone layout: Promo (Profit boost / Free bet / Risk-free) with the box that goes with it
+// Promo (Profit boost / Odds Surge / Full wager boost / Free bet / Risk-free / Bet & Get / Win & Get)
+// with the box that goes with it (desktop and phone). The box takes simple math ("70%*35%") and shows
+// "24.5%" (or "+100" for a surge) once you leave it.
 function cnoSlipPromoField() {
   const bl = cnoSlipEl('span', 'cno-slip-boost cno-slip-promo');
   const sel = document.createElement('select');
   sel.className = 'cno-slip-promo-sel';
   sel.dataset.slipField = 'promo';
-  [['boost', 'Profit boost'], ['free', 'Free bet'], ['risk', 'Risk-free']].forEach(([v, t]) => {
+  CNO_PROMO_OPTS.forEach(([v, t]) => {
     const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o);
   });
   const promo = cnoSlipPromo();
@@ -1821,26 +2074,37 @@ function cnoSlipPromoField() {
   sel.addEventListener('change', () => { cnoSlip.promo = sel.value === 'boost' ? '' : sel.value; cnoSlipSave(); cnoSlipRender(true); });
   bl.appendChild(sel);
   if (promo === 'free') return bl; // nothing to enter: the stake isn't returned
+  const key = CNO_PROMO_FIELD[promo];
   const field = cnoSlipEl('span', 'cno-calc-boost-field');
   const bi = document.createElement('input');
   bi.type = 'text';
-  bi.inputMode = 'decimal';
-  bi.placeholder = promo === 'risk' ? '70' : '0';
-  bi.title = promo === 'risk' ? 'How much of a free bet you keep when you convert it' : 'Profit boost';
-  bi.dataset.slipField = promo === 'risk' ? 'conv' : 'boost';
-  bi.value = promo === 'risk' ? (cnoSlip.conv || '') : (cnoSlip.boost || '');
+  bi.autocomplete = 'off';
+  bi.placeholder = cnoPromoPlaceholder(promo);
+  bi.title = { boost: 'Profit boost %', surge: 'Odds Surge: added to the odds the way CNO does it (-110 with +100 is +191)', full: 'Full wager boost %: the whole return (stake and winnings) is boosted',
+    risk: "What the refund is worth per $1 bet (a full refund kept at 70% is 70%). Math works: 50%*70%", betget: "What the reward is worth per $1 bet, win or lose. Math works: 35%*70%",
+    winget: "What the reward is worth per $1 bet, paid only on a win. Math works: 35%*70%" }[promo] || '';
+  bi.dataset.slipField = key;
+  bi.value = cnoSlip[key] || '';
   let bt = null;
   bi.addEventListener('input', () => {
     clearTimeout(bt);
     bt = setTimeout(() => {
       if (!bi.isConnected) return; // the slip was cleared or redrawn meanwhile
-      if (promo === 'risk') cnoSlip.conv = bi.value.trim(); else cnoSlip.boost = bi.value.trim();
+      cnoSlip[key] = bi.value.trim();
       cnoSlipSave(); cnoSlipRender(true);
     }, 400);
   });
+  // Leaving the box: "70%*35%" or ".245" shows as "24.5%"
+  bi.addEventListener('change', () => {
+    clearTimeout(bt);
+    const v = cnoPromoEval(promo, bi.value);
+    if (isFinite(v)) bi.value = cnoPromoFmt(promo, v);
+    cnoSlip[key] = bi.value.trim();
+    cnoSlipSave(); cnoSlipRender(true);
+  });
   field.appendChild(bi);
   bl.appendChild(field);
-  bl.appendChild(document.createTextNode(promo === 'risk' ? ' % kept' : ' %'));
+  cnoPromoExtras(promo, bi, () => cnoSlipRender(true)).forEach(el => bl.appendChild(el));
   return bl;
 }
 
@@ -1881,6 +2145,21 @@ function cnoSlipSharpPart(r) {
 }
 
 // A slip badge ("CNO", "1/2"): the explanation shows on hover (desktop) and on a tap (phone)
+// Desktop: "7 pick parlay", the promo and the odds on one line; when they don't fit (long odds, a
+// promo's extra buttons), the title and odds go on top and the promo under them
+function cnoSlipFitParlay(top) {
+  if (!top || !top.isConnected) return;
+  top.classList.remove('cno-slip-parlay-2');
+  if (typeof lhMobileOn === 'function' && lhMobileOn()) return;
+  const parts = Array.from(top.querySelectorAll('.cno-slip-parlay-ttl, .cno-slip-promo > *, .cno-slip-parlay-odds')).filter(el => el.offsetParent);
+  const t0 = parts.length ? parts[0].getBoundingClientRect().top : 0;
+  const oneLine = parts.every(el => { const r = el.getBoundingClientRect(); return r.top < t0 + 14 && r.height < 40; });
+  // and at least 10px between the promo and the odds
+  const left = top.querySelector('.cno-slip-parlay-left'), odds = top.querySelector('.cno-slip-parlay-odds');
+  const tight = left && odds && odds.getBoundingClientRect().left - left.getBoundingClientRect().right < 10;
+  if (!oneLine || tight || top.scrollWidth > top.clientWidth + 1) top.classList.add('cno-slip-parlay-2');
+}
+
 function cnoSlipBadgeExplain(el, text) {
   el.title = text;
   el.setAttribute('role', 'button');

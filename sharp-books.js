@@ -113,7 +113,6 @@ function sbAllErrors() {
 // ---------- rendering ----------
 
 function sbRender() {
-  $('devigMethod').value = sbConfig.devigMethod;
   const wrap = $('sets');
   wrap.textContent = '';
   sbConfig.sets.forEach(s => wrap.appendChild(sbRenderSet(s)));
@@ -356,10 +355,6 @@ function sbShowLoadError(text) {
 }
 
 function sbInit() {
-  const methodSel = $('devigMethod');
-  CNO_SHARP_DEVIG_METHODS.forEach(m => methodSel.appendChild(sbEl('option', { value: m.value, text: m.label })));
-  methodSel.addEventListener('change', () => { sbConfig.devigMethod = methodSel.value; sbUpdateSaveBar(); });
-
   $('addSet').addEventListener('change', sbSyncAddButton);
   $('addType').addEventListener('change', sbSyncAddButton);
   $('addMarketOn').addEventListener('change', () => { if (!$('addMarketOn').checked) $('addMarket').value = ''; sbSyncAddButton(); });

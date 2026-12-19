@@ -6350,7 +6350,7 @@ if (window.location.pathname.toLowerCase().includes('risk-free-bet.aspx')) {
 // ====================================================
 
 const CNO_DEVIG_METHOD_CODES = { multiplicative: 0, additive: 1, power: 2, shin: 3, worstcase: 4 };
-const CNO_DEVIG_METHOD_NAMES = { multiplicative: 'Multiplicative', additive: 'Additive', power: 'Power', shin: 'Shin', worstcase: 'Worst-case' };
+const CNO_DEVIG_METHOD_NAMES = { multiplicative: 'Multiplicative', additive: 'Additive', power: 'Power', shin: 'Shin', worstcase: 'Worst-case', probit: 'Probit' };
 
 let cnoSharpConfig = null;
 if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -6493,7 +6493,7 @@ function cnoSharpRowInfo(btn) {
     cnoEvLabel: evLabel,
     sport, league, set, fvUrl,
     gameUrl: gameLink.href,
-    devigMethod: cnoSharpConfig.devigMethod || 'worstcase',
+    devigMethod: cnoSharpDevigDefault(gameLink.href), // CNO's method (the popups and sheets can change it)
     event: textAt('event'),
     market: textAt('market'),
     betName: textAt('bet name'),
@@ -6758,37 +6758,16 @@ async function cnoComputeSharp(info) {
     b.fair = d['Leg#1'] ? d['Leg#1'].FairValue : d.Final.FairValue;
   });
 
-  // Power for heavy favorites: a book whose worst-case fair odds for this side are past the start
-  // point gets worst-case blended toward power (worked out here, same math as CNO's devigger)
-  if (typeof cnoPwrSettings === 'function' && cnoPwrSettings().on) {
-    usable.forEach(b => {
-      const probs = b.cells.map(c => cnoImplied(c.odds));
-      const wc = cnoDevigLocal(probs, 'worstcase')[0];
-      const pw = cnoDevigLocal(probs, 'power')[0];
-      const bl = cnoPwrBlend(wc, pw, b.juice);
-      if (bl && bl.share > 0) { b.pwr = bl; b.fairBeforePwr = b.fair; b.fair = bl.p; }
-    });
-    const adj = usable.filter(b => b.pwr);
-    if (adj.length) {
-      const am = (p) => { const v = Math.round(cnoProbToAmericanNum(p)); return v > 0 ? `+${v}` : String(v); };
-      const tot = usable.reduce((t, b) => t + (b.share || 1 / usable.length), 0);
-      const lines = [`Power for favorites (${adj.length} of ${usable.length} sharp book${usable.length === 1 ? '' : 's'}):`]
-        .concat(adj.map(b => `${b.code}: ${Math.round(b.pwr.share * 100)}% power, worst-case ${am(b.pwr.wcP)} · power ${am(b.pwr.pwP)} → ${am(b.pwr.p)} (vig ${(b.juice * 100).toFixed(1)}%)`));
-      r.pwr = { bookCount: adj.length, text: lines.join('\n'), shares: adj.map(b => b.pwr.share) };
-      r.pwrUsable = usable;
-      r.pwrTot = tot;
-    }
-  }
-
   r.avgLeg = sides.map((_, i) => usable.length === 1 ? usable[0].cells[i].odds : `AVG(${usable.map(b => b.cells[i].odds).join(',')})`).join('/');
   if (info.set.mode !== 'weighted') {
     usable.forEach(b => { b.share = 1 / usable.length; });
     r.leg = r.avgLeg;
-    if (r.pwr) {
-      // Power-adjusted: the average of the books' fair chances, sent as one no-vig line
+    if (info.devigMethod === 'probit') {
+      // Probit (CNO's Devigger doesn't have it): the average of the books' fair chances, sent as
+      // one no-vig line
       const pFair = usable.reduce((t, b) => t + b.fair, 0) / usable.length;
       r.leg = `${cnoExactAmerican(pFair)}/${cnoExactAmerican(1 - pFair)}`;
-      r.pwrLeg = true;
+      r.preLeg = true;
       r.juice = usable.reduce((t, b) => t + b.juice, 0) / usable.length;
     }
   } else {
@@ -6821,12 +6800,8 @@ async function cnoSharpFinals(r, extraBoostPct) {
   const calls = [cnoDevigApi(r.leg, r.finalOdds, r.method, boost)];
   if (r.mode === 'weighted' && r.usable > 1) calls.push(cnoDevigApi(r.avgLeg, r.finalOdds, r.method, boost));
   const [main, avg] = await Promise.all(calls);
-  if (r.pwr && r.pwrUsable) {
-    const tot = r.pwrUsable.reduce((t, b) => t + (b.share || 0), 0) || 1;
-    r.pwr.share = r.pwrUsable.reduce((t, b) => t + (b.share || 0) * (b.pwr ? b.pwr.share : 0), 0) / tot;
-  }
   Object.assign(r, cnoSharpFinal(main));
-  if (r.mode !== 'weighted' && !r.pwrLeg) r.juice = r.legJuice;
+  if (r.mode !== 'weighted' && !r.preLeg) r.juice = r.legJuice;
   r.average = avg ? cnoSharpFinal(avg) : null;
   r.boostPct = extraBoostPct > 0 ? extraBoostPct : null;
 
@@ -6843,8 +6818,15 @@ async function cnoSharpFinals(r, extraBoostPct) {
   // Weighted: just the pooled fair odds (one number, already no-vig). The two-sided
   // "+135.38/-135.38" form made the Devigger report 0% juice. Average sets keep their AVG(...) line.
   // Average sets: each sharp book's own odds, e.g. AVGB(-123/113,-121/111) (same result as AVG)
-  const legForLink = r.mode === 'weighted' || r.pwrLeg ? String(r.leg).split('/')[0] : cnoSharpAvgbLeg(r);
+  const legForLink = r.mode === 'weighted' || r.preLeg ? String(r.leg).split('/')[0] : cnoSharpAvgbLeg(r);
   link.searchParams.set('LegOdds', desc ? `${legForLink}     // ${desc}` : legForLink);
+  // Probit on an average set: CNO's Devigger gets the worked-out price; the NSL Devigger (which has
+  // probit) gets the sharp books' own odds
+  if (r.preLeg && r.mode !== 'weighted') { const own = cnoSharpAvgbLeg(r); link.searchParams.set('NslLegOdds', desc ? `${own}     // ${desc}` : own); }
+  // The method: CNO's Devigger ticks it (probit it skips: the fair odds are already worked out);
+  // the NSL Devigger link carries it, probit included
+  // (only where it matters: the books' own odds, or a method other than CNO's)
+  if ((r.mode !== 'weighted' && !r.preLeg) || (r.method && r.method !== cnoSharpDevigDefault(r.info.gameUrl))) link.searchParams.set('DevigMethod', r.method || 'worstcase');
   link.searchParams.set('FinalOdds', String(r.finalOdds).replace('+', ''));
   ['Boost_Bool', 'Boost_Text', 'Boost_Type'].forEach(k => link.searchParams.delete(k));
   Object.entries(boost).forEach(([k, v]) => link.searchParams.set(k, v));
@@ -7017,6 +6999,26 @@ function cnoOpenSharpPopup(btn, anchor) {
 
   let current = null; // last calculation (game page + per-book devigs)
   let defaultsCache = null;
+  // Devig method: CNO's to start; another one devigs the same prices again
+  let method = '';
+  const cnoKey = cnoCnoPageMethod(info.gameUrl).key;
+  const methodSel = () => cnoMethodSelect('sharp', cnoKey, method, (v) => {
+    method = v;
+    if (!current) { run(); return; }
+    body.querySelectorAll('.cno-sharp-tiles, .cno-sharp-books').forEach(n => n.classList.add('cno-sharp-dim'));
+    const again = Object.assign({}, current.info, { devigMethod: v || current.info.devigMethod });
+    if (!v) again.devigMethod = cnoSharpMethodFor(cnoKey);
+    const typed = oddsEdited ? current.finalOdds : null; // odds you typed stay
+    (typeof cnoGameTableCached === 'function' ? cnoGameTableCached(again.gameUrl) : cnoFetchGameTable(again.gameUrl))
+      .then(t => cnoComputeSharp(Object.assign(again, { table: t })))
+      .then(r => {
+        if (typed) { r.gameFinalOdds = r.finalOdds; r.finalOdds = typed; }
+        current = r;
+        return r.usable ? cnoSharpFinals(r, boostPct()) : r;
+      })
+      .then(showResult)
+      .catch(showError);
+  });
   let oddsEdited = false; // the user typed their own odds (kept until ↻)
   const isOpen = () => cnoSharpPopupState && cnoSharpPopupState.el === el;
   const boostPct = () => (boostInput ? (cnoSharpNumber(boostInput.value) || 0) : 0);
@@ -7047,7 +7049,7 @@ function cnoOpenSharpPopup(btn, anchor) {
     if (r.viaCommon) notes.push('Sharp prices from the full 3-way (Common) market.');
     if (r.surge !== null && !oddsEdited) notes.push(`Includes the ${r.surge > 0 ? '+' : ''}${r.surge} surge (${r.baseOdds} listed).`);
     oddsNote.textContent = notes.join(' ');
-    cnoRenderSharpResult(body, r, defaultsCache);
+    cnoRenderSharpResult(body, r, defaultsCache, methodSel);
     place(el);
   };
 
@@ -7055,7 +7057,8 @@ function cnoOpenSharpPopup(btn, anchor) {
     oddsEdited = false;
     body.textContent = '';
     body.appendChild(cnoSharpEl('div', 'cno-sharp-loading', 'Getting the latest odds…'));
-    const freshInfo = cnoSharpRowInfo(btn) || info;
+    const freshInfo = Object.assign({}, cnoSharpRowInfo(btn) || info);
+    if (method) freshInfo.devigMethod = method;
     Promise.all([cnoComputeSharp(freshInfo), new Promise(res => getSiteDefaults(res))])
       .then(([r, defaults]) => {
         defaultsCache = defaults;
@@ -7153,7 +7156,7 @@ function cnoKellyLabel(mult) {
   return `${mult}× Kelly`;
 }
 
-function cnoRenderSharpResult(body, r, defaults) {
+function cnoRenderSharpResult(body, r, defaults, methodSel) {
   body.textContent = '';
   const setName = r.info.set.key === 'All' ? 'sharp books' : `${r.info.set.key} sharp books`;
   // First time, still on the default sets: say whose sharps these are
@@ -7230,12 +7233,6 @@ function cnoRenderSharpResult(body, r, defaults) {
     else if (b.cells.some(c => c && c.liq !== null)) pricesTd.appendChild(cnoSharpEl('div', 'cno-sharp-sub', `$${Math.min(...b.cells.map(c => c.liq || 0)).toLocaleString()} avail.`));
     tr.appendChild(pricesTd);
     const fvTd = cnoSharpEl('td', 'cno-r cno-sharp-fv', b.usable && isFinite(b.fair) ? (cnoProbabilityToAmerican(b.fair) || '—') : '—');
-    if (b.usable && b.pwr) {
-      // Power for heavy favorites: this book's FV was blended toward power
-      const tag = cnoSharpEl('div', 'cno-sharp-sub cno-pwr-tag', cnoPwrTagText(b.pwr));
-      tag.title = cnoPwrExplain(b.pwr, b.code);
-      fvTd.appendChild(tag);
-    }
     tr.appendChild(fvTd);
     tr.appendChild(cnoSharpEl('td', 'cno-r', b.juice !== undefined ? cnoFmtPct(b.juice) : '—'));
     const wTd = cnoSharpEl('td', 'cno-r', b.usable ? (r.mode === 'weighted' ? `${Math.round(b.share * 1000) / 10}%` : '✓') : (r.mode === 'weighted' ? '0%' : '—'));
@@ -7268,7 +7265,12 @@ function cnoRenderSharpResult(body, r, defaults) {
   }
 
   const foot = cnoSharpEl('div', 'cno-sharp-foot');
-  foot.appendChild(cnoSharpEl('span', '', `${CNO_DEVIG_METHOD_NAMES[r.method] || r.method} · prices from ${r.readAt.toLocaleTimeString()}`));
+  if (methodSel) {
+    const left = cnoSharpEl('span', 'cno-sharp-foot-meth');
+    left.appendChild(methodSel());
+    left.appendChild(document.createTextNode(` prices from ${r.readAt.toLocaleTimeString()}`));
+    foot.appendChild(left);
+  } else foot.appendChild(cnoSharpEl('span', '', `${CNO_DEVIG_METHOD_NAMES[r.method] || r.method} · prices from ${r.readAt.toLocaleTimeString()}`));
   const links = cnoSharpEl('span', 'cno-sharp-foot-links');
   if (r.usable && isFinite(r.ev)) {
     const copy = cnoSetIconLabel(cnoSharpEl('a', 'cno-sharp-open cno-sharp-copy'), 'discord', cnoDiscordCopyLabel());
@@ -7282,7 +7284,7 @@ function cnoRenderSharpResult(body, r, defaults) {
         setTimeout(() => { if (copy.isConnected) cnoSetIconLabel(copy, 'discord', cnoDiscordCopyLabel()); }, 1600);
       };
       try {
-        navigator.clipboard.writeText(cnoSharpShareText(r)).then(() => { done(true); cnoOpenDiscordChannel(); }, () => done(false));
+        navigator.clipboard.writeText(cnoDiscordFit(() => cnoSharpShareText(r))).then(() => { done(true); cnoOpenDiscordChannel(); }, () => done(false));
       } catch (err) { done(false); }
     });
     cnoDiscordCopyHold(copy);
@@ -7330,17 +7332,101 @@ function cnoShareBetTitle(betName, market) {
 
 // The heading, the event line, a blank line and the boost line (when there's a boost)
 function cnoShareHeaderLines(o) {
-  // "## BetRivers 30% boost: [NBA 2-leg parlay +249](<link>)": the book and any promo stay in the
-  // heading, outside the link; only the bet is the link. o.promoLabel: "Free Bet", "Risk-Free",
-  // "Bet & Get"...; o.tagDetail: its details on their own bold line ("70% conversion", "$100 @ 70%")
-  const book = cnoDiscordBook(String(o.book || '').replace(/\s*\([^)]*\)\s*$/, '').trim());
-  const promo = o.boosted ? `${o.boostPct}% boost` : (o.promoLabel || '');
-  const prefix = [book, promo].filter(Boolean).join(' ').replace(/[[\]]/g, '');
-  const title = `${cnoShareBetTitle(o.betName, o.market)} ${o.odds}`.trim().replace(/[[\]]/g, '');
-  const lines = [`## ${prefix ? prefix + ': ' : ''}${o.url ? `[${title}](<${o.url}>)` : title}`];
+  // -# 🇧 🇷  ·  🏒 NHL  ·  🚀 25% PROFIT BOOST       (o.tag: cnoShareTagLine)
+  // ## BetRivers: [Toronto Maple Leafs Moneyline ~~+125~~ +156](<link>)
+  // The book stays in the heading, outside the link; only the bet is the link. Boosted odds (profit
+  // boost, Odds Surge, full wager boost, Win & Get) cross out the odds and follow them.
+  const book = cnoDiscordBook(String(o.book || '').replace(/\s*\([^)]*\)\s*$/, '').trim()).replace(/[[\]]/g, '');
+  const odds = o.boosted ? `~~${o.odds}~~ ${o.boosted}` : o.odds;
+  const title = `${cnoShareBetTitle(o.betName, o.market)} ${odds}`.trim().replace(/[[\]]/g, '');
+  const lines = [];
+  if (o.tag) lines.push(o.tag);
+  lines.push(`## ${book ? book + ': ' : ''}${o.url ? `[${title}](<${o.url}>)` : title}`);
   const sub = [o.event, cnoShareWhen(o.dateText)].filter(Boolean).join(' | ');
   if (sub) lines.push(`-# ${sub}`);
   return lines;
+}
+
+// ---- Emoji for the Discord posts ----
+// The book's short code (DK, B365, CZR...) in Discord's letter and number emoji, a plain space
+// between them: two letters side by side that make a country code show as its flag (DK would be
+// Denmark's). A zero-width space isn't enough: Discord drops it from a thread's title (CZ -> Czechia). State versions drop the state (MGM-ON -> MGM).
+function cnoDiscordBookEmoji(bookName) {
+  if (!bookName) return '';
+  let code = '';
+  try { code = typeof lhBookCode === 'function' ? lhBookCode(bookName) : ''; } catch (e) { /* mobile.js not loaded */ }
+  code = String(code || '').replace(/-.*$/, '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+  return Array.from(code).map(ch => (/[A-Z]/.test(ch) ? String.fromCodePoint(0x1F1E6 + ch.charCodeAt(0) - 65) : `${ch}️⃣`)).join(' ');
+}
+const CNO_DISCORD_SPORT_ICONS = [
+  [/soccer/i, '⚽'], [/table tennis/i, '\u{1F3D3}'], [/basketball/i, '\u{1F3C0}'], [/football/i, '\u{1F3C8}'],
+  [/baseball/i, '⚾'], [/hockey/i, '\u{1F3D2}'], [/tennis/i, '\u{1F3BE}'], [/golf/i, '⛳'],
+  [/mma|boxing|fight|ufc/i, '\u{1F94A}'], [/cricket/i, '\u{1F3CF}'], [/racing|motor|nascar|formula|\bf1\b/i, '\u{1F3C1}'],
+  [/rugby/i, '\u{1F3C9}'], [/volleyball/i, '\u{1F3D0}'], [/darts/i, '\u{1F3AF}'], [/esport/i, '\u{1F3AE}'], [/lacrosse/i, '\u{1F94D}']
+];
+// No sport given: guess it from the league
+const CNO_DISCORD_LEAGUE_SPORT = [
+  [/^(nfl|ncaaf|cfl|ufl|xfl)$/i, 'football'], [/^(nba|wnba|ncaab|ncaaw|ncaam|euroleague)$/i, 'basketball'],
+  [/^(mlb|ncaabase|kbo|npb)$/i, 'baseball'], [/^(nhl|ahl|khl|shl)$/i, 'hockey'], [/^(atp|wta)$/i, 'tennis'],
+  [/^(pga|lpga|liv)$/i, 'golf'], [/^(ufc|mma|boxing)$/i, 'mma'],
+  [/epl|premier league|la ?liga|serie a|bundesliga|ligue 1|\bmls\b|liga mx|champions league|europa|\bucl\b|\buel\b|world cup|uefa|fifa/i, 'soccer']
+];
+// Soccer leagues get their country's flag
+const CNO_DISCORD_SOCCER_FLAGS = [
+  [/\bepl\b|english premier|^premier league$/i, '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}'],
+  [/la ?liga/i, '\u{1F1EA}\u{1F1F8}'], [/serie a/i, '\u{1F1EE}\u{1F1F9}'], [/bundesliga/i, '\u{1F1E9}\u{1F1EA}'],
+  [/ligue 1/i, '\u{1F1EB}\u{1F1F7}'], [/\bmls\b/i, '\u{1F1FA}\u{1F1F8}'], [/liga mx/i, '\u{1F1F2}\u{1F1FD}'],
+  [/champions league|europa|conference league|\bucl\b|\buel\b|\buecl\b/i, '\u{1F1EA}\u{1F1FA}'],
+  [/world cup|international|friendl|nations league|\beuro\b|copa am/i, '\u{1F30D}']
+];
+// "🏀", "🏀🎓" (college), "⚽🇪🇸" (La Liga)
+function cnoDiscordSportIcon(sport, league) {
+  const lg = String(league || '').trim();
+  let sp = String(sport || '').trim();
+  if (!sp) { const g = CNO_DISCORD_LEAGUE_SPORT.find(([re]) => re.test(lg)); sp = g ? g[1] : ''; }
+  const hit = CNO_DISCORD_SPORT_ICONS.find(([re]) => re.test(sp));
+  if (!hit) return '';
+  let icon = hit[1];
+  if (/^ncaa|college|\bcfb\b|\bcbb\b/i.test(lg)) icon += '\u{1F393}';
+  if (icon === '⚽') { const f = CNO_DISCORD_SOCCER_FLAGS.find(([re]) => re.test(lg)); if (f) icon += f[1]; }
+  return icon;
+}
+// The promo on the tag line: promo 'ev' | 'boost' | 'surge' | 'full' | 'free' | 'risk' | 'betget' | 'winget'
+function cnoSharePromoTag(promo, val) {
+  const fmt = (p) => (typeof cnoPromoFmt === 'function' ? cnoPromoFmt(p, val) : `${val}`);
+  if (promo === 'boost' && val > 0) return `\u{1F680} ${fmt('boost')} PROFIT BOOST`;
+  if (promo === 'surge' && val) return `⚡ ${fmt('surge')} ODDS SURGE`;
+  if (promo === 'full' && val > 0) return `\u{1F4A5} ${fmt('full')} FULL WAGER BOOST`;
+  const fixed = { free: '\u{1F193} FREE BET', risk: '\u{1F6E1}️ RISK-FREE', betget: '\u{1F381} BET & GET', winget: '\u{1F3C6} WIN & GET' };
+  return fixed[promo] || '\u{1F4C8} +EV';
+}
+// The small line above the heading:  -# 🇩 🇰  ·  🏈 NFL  ·  🚀 25% PROFIT BOOST
+// o: { book, sport, league, legs: [{ sport, league }] (parlays), promo, val }
+function cnoShareTagLine(o) {
+  const parts = [];
+  const be = cnoDiscordBookEmoji(o.book);
+  if (be) parts.push(be);
+  const legs = o.legs || [];
+  if (legs.length > 1) {
+    const leagues = Array.from(new Set(legs.map(l => String(l.league || '').trim())));
+    const one = leagues.length === 1 && leagues[0];
+    const icon = one ? cnoDiscordSportIcon(legs[0].sport, one) : '';
+    parts.push(one ? `${icon ? icon + ' ' : ''}${one} ${legs.length}-LEG PARLAY` : `\u{1F9FE} ${legs.length}-LEG PARLAY`);
+  } else {
+    const l = legs[0] || o;
+    const name = String(l.league || l.sport || '').trim();
+    const icon = cnoDiscordSportIcon(l.sport, l.league);
+    if (name || icon) parts.push([icon, name].filter(Boolean).join(' '));
+  }
+  parts.push(cnoSharePromoTag(o.promo, o.val));
+  return `-# ${parts.join('  ·  ')}`;
+}
+// **[Open Bet on DraftKings ↗](<link>)**: the bet's link on a line of its own (the heading's link
+// is easy to miss). The book's full name, never a ping.
+function cnoShareOpenBetLine(book, url) {
+  if (!url) return '';
+  const name = String(book || '').replace(/\s*\([^)]*\)\s*$/, '').replace(/[[\]]/g, '').trim();
+  return `**[Open Bet on ${name || 'the book'} ↗](<${url}>)**`;
 }
 
 // For posts priced by your sharps: CNO's EV at the odds you get and quarter Kelly (units = % of
@@ -7391,11 +7477,13 @@ function cnoShareNote(text) {
   return text ? `-# \u2800\u2800${text}` : '';
 }
 // "**Sharps FV** +760 (11.6% to hit) · CNO LW-WC FV +786 (11.3% to hit)"
-function cnoShareFvLine(label, fair, p, cnoFair) {
+// icon: 🥷 priced by CNO, 🔪 by your sharps, 🥷🔪 a mix (default: 🔪 with a label, else 🥷)
+function cnoShareFvLine(label, fair, p, cnoFair, icon) {
   const pct1 = (x) => `${(x * 100).toFixed(1)}%`;
   const abbr = cnoDevigMethodAbbrev();
   const cnoName = `CNO${abbr ? ' ' + abbr : ''}`;
-  let line = `**${label || cnoName} FV** ${fair}${isFinite(p) ? ` (${pct1(p)} to hit)` : ''}`;
+  const ic = icon || (label ? '\u{1F52A}' : '\u{1F977}');
+  let line = `${ic} **${label || cnoName} FV** ${fair}${isFinite(p) ? ` (${pct1(p)} to hit)` : ''}`;
   if (label && cnoFair) {
     const d = americanToDecimal(String(cnoFair).replace('+', ''));
     line += ` · ${cnoName} FV ${cnoShareSignedOdds(cnoFair)}${d ? ` (${pct1(1 / d)} to hit)` : ''}`;
@@ -7406,8 +7494,10 @@ function cnoShareFvLine(label, fair, p, cnoFair) {
 function cnoShareFooterLines(deviggerUrl) {
   const out = [];
   // The "Generated by" line right under the link (no blank line), so the gap is small
-  if (deviggerUrl) out.push('', `[View/Edit Devig](<${deviggerUrl}>)`);
-  out.push(...(deviggerUrl ? [] : ['']), `-# Generated by [CNO's Little Helper](<${CNO_LH_SITE_URL}>)`);
+  // One Devigger link: CNO's, or the website's NSL Devigger when that's chosen in Settings
+  const share = deviggerUrl && typeof cnoDeviggerShareUrl === 'function' ? cnoDeviggerShareUrl(deviggerUrl) : deviggerUrl;
+  if (share) out.push('', share !== deviggerUrl ? `[View/Edit in NSL Devigger](<${share}>)` : `[View/Edit Devig](<${share}>)`);
+  out.push(...(deviggerUrl ? [] : ['']), cnoShareGeneratedLine());
   return out;
 }
 
@@ -7434,12 +7524,14 @@ function cnoSharpShareText(r) {
   const boosted = cnoShareBoosted(r.finalOdds, r.boostPct);
   const lines = cnoShareHeaderLines({
     book: info.bookName, betName: info.betName, market: info.market, odds, boosted, boostPct: r.boostPct,
-    url: info.betUrl, event: info.event, dateText: info.dateText
+    url: info.betUrl, event: info.event, dateText: info.dateText,
+    tag: cnoShareTagLine({ book: info.bookName, sport: info.sport, league: info.league, promo: boosted ? 'boost' : 'ev', val: r.boostPct })
   });
   lines.push(cnoShareHeadline(r.ev, r.kellyFull));
-  if (boosted) lines.push(cnoShareNote(`*boosted to ${boosted}*`));
   const cnoLine = cnoShareCnoLine(info.cnoFair, boosted || odds, info.fvUrl);
   if (cnoLine) lines.push(cnoLine);
+  const open = cnoShareOpenBetLine(info.bookName, info.betUrl);
+  if (open) lines.push(open);
   lines.push('');
 
   // The sharp books
@@ -7476,6 +7568,7 @@ function cnoSharpShareText(r) {
 // CNO's devig method, abbreviated: "LW-WC" (Liquidity-Weighted - Worst-case), "LW-M", "UMC-P"...
 // From the table's EV% header (what the table was worked out with), else the Devig Method dropdown.
 function cnoDevigMethodAbbrev() {
+  if (typeof cnoAbbrOverride !== 'undefined' && cnoAbbrOverride !== null) return cnoAbbrOverride;
   const table = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
   if (table) {
     for (const th of cnoHeadThs(table)) {
@@ -7505,7 +7598,7 @@ function cnoSyncCalcShare(table, data) {
         setTimeout(() => { if (a.isConnected) cnoSetIconLabel(a, 'discord', cnoDiscordCopyLabel()); }, 1600);
       };
       const betLink = wrap.parentNode && wrap.parentNode.querySelector('a.cno-calc-book-link');
-      const text = cnoCalcShareText(Object.assign({}, wrap._data, { betUrl: betLink ? betLink.href : '' }));
+      const text = cnoDiscordFit(() => cnoCalcShareText(Object.assign({}, wrap._data, { betUrl: betLink ? betLink.href : '' })));
       if (!text) { done(false); return; }
       try { navigator.clipboard.writeText(text).then(() => { done(true); cnoOpenDiscordChannel(); }, () => done(false)); } catch (err) { done(false); }
     });
@@ -7523,7 +7616,7 @@ function cnoCalcPromoInfo(d) {
   const type = String(d.promoType || '').toLowerCase();
   const reward = String(d.reward || '').replace(/\s+/g, ' ').trim(); // "$100 (70%)"
   const rm = reward.match(/^(\$[\d,.]+)\s*\(([\d.]+%)\)/);
-  const rewardText = rm ? `${rm[1].replace(/\.00$/, '')} @ ${rm[2]}` : reward;
+  const rewardText = d.promoDetail || (rm ? `${rm[1].replace(/\.00$/, '')} @ ${rm[2]}` : reward);
   const ev = String(d.promoEv || '').trim();
   if (!ev) return null;
   const ev1 = (() => { const n = parseFloat(ev); return isFinite(n) ? `${n.toFixed(1)}%` : ev; })();
@@ -7542,34 +7635,43 @@ function cnoCalcShareText(d) {
   const pct1 = (x) => `${(x * 100).toFixed(1)}%`;
   const odds = cnoShareSignedOdds(d.finalOdds);
   const boostPct = parseFloat(d.boostVal) > 0 ? parseFloat(d.boostVal) : 0;
-  const boosted = cnoShareBoosted(d.finalOdds, boostPct);
+  const boosted = d.boostedOdds || cnoShareBoosted(d.finalOdds, boostPct);
   const bd = boosted ? americanToDecimal(boosted.replace('+', '')) : dec;
   const ev = p * bd - 1;
   const kelly = Math.max(0, ev / (bd - 1)) * 100; // % of bankroll = units
   const fb = p * (bd - 1);
 
+  const tagOf = (promoKey, val) => cnoShareTagLine({ book: d.book, sport: d.sport, league: d.league, promo: promoKey, val });
+  const open = cnoShareOpenBetLine(d.book, d.betUrl);
+
   // Promo pages (Free Bet, Risk-Free, Bet & Get, Win & Get): CNO's promo EV%, no Kelly
   const promo = cnoCalcPromoInfo(d);
   if (promo) {
+    const key = /risk/i.test(promo.label) ? 'risk' : /bet & get/i.test(promo.label) ? 'betget' : /win & get/i.test(promo.label) ? 'winget' : 'free';
     const lines = cnoShareHeaderLines({
-      book: d.book, betName: d.betName, market: d.market, odds, promoLabel: promo.short,
-      url: d.betUrl, event: d.event, dateText: d.dateText
+      book: d.book, betName: d.betName, market: d.market, odds,
+      url: d.betUrl, event: d.event, dateText: d.dateText, tag: tagOf(key)
     });
     const pev = parseFloat(promo.ev) / 100;
     lines.push(isFinite(pev) ? cnoShareHeadline(pev, 0, promo.label === 'Free Bet' ? { conversion: true } : { noKelly: true })
       : `# ${promo.ev} ${promo.label === 'Free Bet' ? 'conversion' : 'EV'}`);
-    if (promo.detail) lines.push(cnoShareNote(`**${/conversion/i.test(promo.detail) ? 'using ' : ''}${promo.detail}*`));
-    lines.push('', cnoShareFvLine('', cnoShareSignedOdds(d.fairOdds), p));
+    if (promo.detail) lines.push(cnoShareNote(`**${/conversion/i.test(promo.detail) && !/^using /.test(promo.detail) ? 'using ' : ''}${promo.detail}*`));
+    if (open) lines.push(open);
+    lines.push('', cnoShareFvLine(d.fvLabel || '', cnoShareSignedOdds(d.fairOdds), p, d.fvLabel ? d.cnoFair : undefined));
     return lines.concat(cnoShareFooterLines(d.deviggerUrl)).join('\n');
   }
 
+  // d.promoKey / d.promoVal: Calc+'s promo (Odds Surge, full wager boost, Win & Get)
   const lines = cnoShareHeaderLines({
     book: d.book, betName: d.betName, market: d.market, odds, boosted, boostPct,
-    url: d.betUrl, event: d.event, dateText: d.dateText
+    url: d.betUrl, event: d.event, dateText: d.dateText,
+    tag: d.promoKey ? tagOf(d.promoKey, d.promoVal) : tagOf(boostPct > 0 ? 'boost' : 'ev', boostPct)
   });
   lines.push(cnoShareHeadline(ev, kelly));
-  if (boosted) lines.push(cnoShareNote(`*boosted to ${boosted}*`));
-  lines.push('', cnoShareFvLine('', cnoShareSignedOdds(d.fairOdds), p), cnoShareKelly(kelly, pct1(fb)));
+  if (d.boostNote) lines.push(cnoShareNote(d.boostNote));
+  if (open) lines.push(open);
+  // From Calc+ with the Bet size on your sharps: "Sharps FV … · CNO FV …", as the EV Bet Slip
+  lines.push('', cnoShareFvLine(d.fvLabel || '', cnoShareSignedOdds(d.fairOdds), p, d.fvLabel ? d.cnoFair : undefined), cnoShareKelly(kelly, pct1(fb)));
   return lines.concat(cnoShareFooterLines(d.deviggerUrl)).join('\n');
 }
 
@@ -8177,7 +8279,7 @@ function processLowHoldShare() {
       cnoSetIconLabel(a, 'discord', ok ? 'Copied ✓' : 'Copy failed');
       setTimeout(() => { if (a.isConnected) cnoSetIconLabel(a, 'discord', cnoDiscordCopyLabel()); }, 1600);
     };
-    const text = cnoLowHoldShareText();
+    const text = cnoDiscordFit(() => cnoLowHoldShareText());
     if (!text) { done(false); return; }
     try { navigator.clipboard.writeText(text).then(() => { done(true); cnoOpenDiscordChannel(); }, () => done(false)); } catch (err) { done(false); }
   });
@@ -8245,7 +8347,7 @@ function cnoTwoSideShareText(d) {
   lines.push(`Payout ${money(payout)} · Cost ${money(cost)} · **Profit ${money(profit)} (ROI ${roi > 0 ? '+' : ''}${pct2(roi)})**`);
   const o = cnoSpreadOddsToken(oddsA), h = cnoSpreadOddsToken(oddsB);
   if (o && h) lines.push('', `[Open in Hedge Calculator](<https://www.thespread.com/betting-tools/hedge-calculator/#f=a&m=eq&s=${stakeA}&o=${o}&h=${h}>)`);
-  lines.push(...(o && h ? [] : ['']), `-# Generated by [CNO's Little Helper](<${CNO_LH_SITE_URL}>)`);
+  lines.push(...(o && h ? [] : ['']), cnoShareGeneratedLine());
   return lines.join('\n');
 }
 
@@ -8279,7 +8381,7 @@ function cnoPromoHedgeShareText(d) {
     lines.push(`-# Stakes per $100 ${d.kind === 'free' ? 'free bet' : 'on the boost'}`, '');
     lines.push(`**Profit ${money(profit)}**${d.kind === 'free' && d.conv ? ` (${d.conv} conversion)` : ''}`);
   }
-  lines.push('', `-# Generated by [CNO's Little Helper](<${CNO_LH_SITE_URL}>)`);
+  lines.push('', cnoShareGeneratedLine());
   return lines.join('\n');
 }
 
@@ -8329,6 +8431,38 @@ function cnoPromoHedgeShareText(d) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup);
   else setup();
 })();
+
+// ====================================================
+// SITE MENU: "NSL Devigger" UNDER CALCULATORS
+// The extension's Not So Little Devigger, just below CNO's Devigger link (a copy of that item, so
+// it looks the same). Opens in a new tab; the phone ☰ menu adds its own (mobile.js).
+// ====================================================
+function processNslMenuLink() {
+  const menu = document.querySelector('nav ul.menu');
+  if (!menu || menu.querySelector('.lh-nsl-li')) return;
+  const calc = Array.from(menu.querySelectorAll(':scope > li')).find(li => {
+    const a = li.querySelector(':scope > a');
+    return a && li.querySelector(':scope > ul') && /calculators/i.test(a.textContent);
+  });
+  const sub = calc && calc.querySelector(':scope > ul');
+  if (!sub) return;
+  const dv = Array.from(sub.children).find(li => { const a = li.querySelector('a[href]'); return a && /devigger/i.test(a.getAttribute('href')); });
+  const li = dv ? dv.cloneNode(true) : document.createElement('li');
+  li.classList.add('lh-nsl-li');
+  li.removeAttribute('id');
+  li.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+  let a = li.querySelector('a');
+  if (!a) { a = document.createElement('a'); li.appendChild(a); }
+  a.textContent = 'NSL Devigger';
+  a.href = '#';
+  a.removeAttribute('target');
+  a.title = 'The Not So Little Devigger (CNO\u2019s Little Helper)';
+  a.addEventListener('click', (e) => {
+    e.preventDefault();
+    try { chrome.runtime.sendMessage({ type: 'cno-open-devig-plus' }); } catch (err) { /* ignore */ }
+  });
+  if (dv) dv.after(li); else sub.appendChild(li);
+}
 
 // ====================================================
 // TWO-BET CALC POPUPS: "QR codes" FOR BOTH BETS

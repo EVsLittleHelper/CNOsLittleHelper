@@ -218,6 +218,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'cno-open-options' && sender.id === chrome.runtime.id) openPage('options.html' + (msg.section && /^[a-z]+$/.test(msg.section) ? `#${msg.section}` : ''));
   if (msg && msg.type === 'cno-open-transfer' && sender.id === chrome.runtime.id) openPage('transfer.html' + (msg.tab === 'share' ? '#share' : ''));
   if (msg && msg.type === 'cno-open-sharps' && sender.id === chrome.runtime.id) openPage('sharp-books.html');
+  if (msg && msg.type === 'cno-open-devig-plus' && sender.id === chrome.runtime.id) {
+    // query: a bet (CNO's Devigger parameters) from a link; active false: a background tab
+    const q = typeof msg.query === 'string' && /^\?[^\s#]{1,8000}$/.test(msg.query) ? msg.query : '';
+    if (!q || msg.sameTab) openPage(`devig-plus.html${q}`);
+    else {
+      const opts = { url: chrome.runtime.getURL(`devig-plus.html${q}`), active: msg.active !== false };
+      if (sender.tab && sender.tab.index !== undefined) opts.index = sender.tab.index + 1;
+      if (sender.tab && sender.tab.id !== undefined) opts.openerTabId = sender.tab.id;
+      try {
+        const p = chrome.tabs.create(opts);
+        if (p && p.catch) p.catch(() => chrome.tabs.create({ url: opts.url, active: opts.active }));
+      } catch (e) { chrome.tabs.create({ url: opts.url, active: opts.active }); }
+    }
+  }
   // Close a tab left stuck on CNO's sportsbook redirect page after the book's app opened (Firefox Android)
   if (msg && msg.type === 'cno-close-leftover' && sender.id === chrome.runtime.id && sender.tab
       && /^https?:\/\/([^/]*\.)?crazyninjaodds\.com\/site\/redirect\/deeplink\.aspx/i.test(sender.url || '')) {

@@ -352,6 +352,18 @@
       </label>
       <label class="setting-item">
         <div class="setting-label">
+          <span class="setting-title">Color low book counts</span>
+          <span class="setting-desc">The Books number gets red when few books have the line: darkest at or under your warning level, a little lighter for each book above it, and plain from 5 above (default: darkest at 3 or fewer, lightest at 7). In the results tables and on the phone's cards.</span>
+          <span class="setting-sub">
+            <label for="booksColorLevel">Darkest red at</label>
+            <input type="text" id="booksColorLevel" class="setting-num" inputmode="numeric" placeholder="3">
+            <span>books or fewer</span>
+          </span>
+        </div>
+        <input type="checkbox" id="booksColor" class="switch">
+      </label>
+      <label class="setting-item">
+        <div class="setting-label">
           <span class="setting-title">Use the new Calc popup (desktop)</span>
           <span class="setting-desc">Calc opens the extension's calculator: CNO and your sharps' EV and Quarter Kelly side by side, the promo box, the odds at every book (with each book's own fair value) and Copy for Discord, with a link to CNO's original calc. On Positive EV, Arbitrage, Low Hold and the promo pages. Off brings back CNO's calc and the Devigger / Sharp FV buttons next to it.</span>
         </div>
@@ -470,19 +482,39 @@
         <button type="button" id="setupSharpBooks" class="setting-button">Set Up Sharp Books</button>
         <input type="checkbox" id="customSharpDevig" class="switch">
       </label>
-      <label class="setting-item">
+      <div class="setting-item" style="cursor:default;">
         <div class="setting-label">
-          <span class="setting-title">Power method for heavy favorites</span>
-          <span class="setting-desc">For favorites, blends worst-case into power: none until the worst-case fair odds pass the start point, all power by the end point. Underdogs, one-way lines and lines with fewer two-sided books than your Min Books aren't changed. Fades out on high-vig lines (full up to 5% vig, none above 8%). Used in the EV Bet Slip, the phone bet sheet, your sharp books' fair values and a checkbox on CNO's devigger; CNO's tables are unchanged. Adjusted fair values show a small "PWR" tag.</span>
-          <span class="setting-sub">
-            <label for="pwrFavStart">Start at</label>
-            <input type="text" id="pwrFavStart" class="setting-num" inputmode="numeric" placeholder="-250">
-            <label for="pwrFavEnd">Full power at</label>
-            <input type="text" id="pwrFavEnd" class="setting-num" inputmode="numeric" placeholder="-400">
-          </span>
+          <span class="setting-title">Not So Little Devigger</span>
+          <span class="setting-desc">A second opinion on any line: run it through CNO's four devig methods and five others (odds ratio, probit, Jensen-Shannon, Goto, balanced book), side by side with EV and Kelly for your bet. Nothing here changes the EV numbers elsewhere.</span>
         </div>
-        <input type="checkbox" id="pwrFavOn" class="switch">
-      </label>
+        <button type="button" id="openDevigPlus" class="setting-button">Open the NSL Devigger</button>
+      </div>
+      <div class="setting-item" style="cursor:default;">
+        <div class="setting-label">
+          <span class="setting-title">Devigger for bet links</span>
+          <span class="setting-desc">Which Devigger opens when you open a bet in the Devigger: the extension's buttons and CNO's own links. With the NSL Devigger, the View/Edit link in Copy for Discord goes to the NSL Devigger on the website, so anyone can open it.</span>
+        </div>
+        <select id="deviggerChoice" class="setting-select">
+          <option value="cno">CNO's Devigger</option>
+          <option value="nsl">NSL Devigger</option>
+        </select>
+      </div>
+      <div class="setting-item" style="cursor:default;">
+        <div class="setting-label">
+          <span class="setting-title">NSL Devigger opens in</span>
+          <span class="setting-desc">How the NSL Devigger opens: from a bet's link, from the menu, and from the NSL links in Copy for Discord. A bet with correlation or void odds opens in Advanced either way. A link from the NSL Devigger's own Copy link or Discord post keeps the view it was copied in.</span>
+        </div>
+        <span style="display:inline-flex; gap:6px;">
+          <select id="nslOpenMode" class="setting-select" aria-label="Simple or Advanced">
+            <option value="simple">Simple</option>
+            <option value="adv">Advanced</option>
+          </select>
+          <select id="nslOpenEntry" class="setting-select" aria-label="Table or Text">
+            <option value="table">Table</option>
+            <option value="text">Text</option>
+          </select>
+        </span>
+      </div>
     </section>
     <section class="opt-section" id="layout" data-title="Phone layout">
       <div class="sec-title">Phone layout</div>
