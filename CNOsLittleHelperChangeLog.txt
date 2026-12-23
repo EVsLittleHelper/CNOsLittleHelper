@@ -1,3 +1,17 @@
+1.3.1
+FEATURE ADDITIONS:
+-- Add Sharp: a button next to Update (and in the phone filters) that adds a Sharp EV% column (Sharp Conv% on Free Bet) from your custom sharps for the top 25 rows. Click the header to sort, hover for each sharp book's odds
+-- Promo pages with a +EV profit strategy: Calc+ opens with the promo filled in on phones too, and now on Risk Free Bet
+-- Phone bet sheet: "Exclude this" buttons for League, Event, Market and Name
+-- EV Bet Slip: CNO's EV and bet size show next to your sharps'
+-- EV Bet Slip: tie chances for period moneylines with no 3-way line come from the +0.5 / -0.5 spreads, or type your own
+-- Clear Filters twice within 2 seconds also clears the bet slip (with Undo)
+
+BUG FIXES:
+-- "Top 25 only" no longer misses teams like St. John's, Texas A&M and Miami (FL)
+-- Win & Get and free bet promos now carry over to the NSL Devigger
+-- Lower CPU and memory use
+
 1.3.0
 FEATURE ADDITIONS:
 -- NSL ("Not So Little") Devigger: a full devigger in the extension and on the website (cnoslittlehelper.pages.dev/d). CNO's four methods plus odds ratio, probit, Jensen-Shannon, Goto and balanced book; custom worst-case; promos and correlation; void chances counted in EV

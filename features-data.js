@@ -44,6 +44,8 @@ const ESPN_RANKINGS_URLS = {
 };
 
 let apRankingsMap = new Map();
+// Same keys -> the school name as ESPN spells it ("St. John's"), for the "Top 25 only" event filter
+let apTeamNamesMap = new Map();
 const AP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 function normalizeTeamName(rawName) {
@@ -62,10 +64,13 @@ async function loadAPRankings() {
   const now = Date.now();
   const cachedTime = localStorage.getItem('cno_ap_cache_time');
   const cachedData = localStorage.getItem('cno_ap_cache_data');
+  const cachedNames = localStorage.getItem('cno_ap_cache_names'); // missing in older caches: fetch fresh
 
-  if (cachedTime && cachedData && (now - parseInt(cachedTime, 10) < AP_CACHE_TTL_MS)) {
+  if (cachedTime && cachedData && cachedNames && (now - parseInt(cachedTime, 10) < AP_CACHE_TTL_MS)) {
     try {
+      const names = new Map(JSON.parse(cachedNames));
       apRankingsMap = new Map(JSON.parse(cachedData));
+      apTeamNamesMap = names;
       return;
     } catch (e) {
       console.warn("Failed to parse cached AP rankings, fetching fresh.");
@@ -96,6 +101,7 @@ async function loadAPRankings() {
               const norm = normalizeTeamName(location);
               if (norm.length > 2) {
                 apRankingsMap.set(`${sport}|${norm}`, rank);
+                apTeamNamesMap.set(`${sport}|${norm}`, location.trim());
               }
             }
           });
@@ -109,6 +115,7 @@ async function loadAPRankings() {
   try {
     localStorage.setItem('cno_ap_cache_time', now.toString());
     localStorage.setItem('cno_ap_cache_data', JSON.stringify(Array.from(apRankingsMap.entries())));
+    localStorage.setItem('cno_ap_cache_names', JSON.stringify(Array.from(apTeamNamesMap.entries())));
   } catch (e) {
     console.warn("Could not save AP rankings to LocalStorage:", e);
   }

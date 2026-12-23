@@ -354,12 +354,15 @@ function cnoNslQuery(url) {
   if (!m || !/(?:^|&)LegOdds=/i.test(m[1])) return null;
   // NslLegOdds: legs the NSL Devigger works out itself (probit on the sharp books' own odds), where
   // CNO's Devigger was sent the worked-out price
+  // NslFinalOdds / NslPromo: Win & Get ("#=800;w=.2x") and a free bet, which CNO's Devigger can't take
   let q = m[1];
-  if (/(?:^|&)NslLegOdds=/i.test(q)) {
+  if (/(?:^|&)Nsl(LegOdds|FinalOdds|Promo)=/i.test(q)) {
     try {
       const p = new URLSearchParams(q);
-      p.set('LegOdds', p.get('NslLegOdds'));
-      p.delete('NslLegOdds');
+      if (p.get('NslLegOdds')) p.set('LegOdds', p.get('NslLegOdds'));
+      if (p.get('NslFinalOdds')) p.set('FinalOdds', p.get('NslFinalOdds'));
+      if (p.get('NslPromo')) p.set('promo', p.get('NslPromo'));
+      ['NslLegOdds', 'NslFinalOdds', 'NslPromo'].forEach(k => p.delete(k));
       q = p.toString();
     } catch (e) { /* keep it as it is */ }
   }
@@ -389,9 +392,10 @@ function cnoDeviggerShareUrl(url) {
     for (const ch of o) { if (ch === '(') d++; else if (ch === ')') d--; else if (ch === ',' && d === 0) n++; }
     return n;
   })();
-  let fin = get('FinalOdds');
+  let fin = get('NslFinalOdds') || get('FinalOdds');
   if (legN) fin = fin.replace(/(^|;)\s*#\s*=/g, `$1${legN}=`);
   if (fin) q.push(`bet=${val(/=/.test(fin) ? fin : noPlus(fin))}`);
+  if (get('NslPromo') === 'free') q.push('p=free');
   if (get('Correlation_Bool') === '1' && get('Correlation_Text')) q.push(`cr=${val(get('Correlation_Text'))}`);
   if (get('Boost_Bool') === '1' && get('Boost_Text')) { q.push(`bo=${val(get('Boost_Text'))}`); if (get('Boost_Type') === '1') q.push('bf=1'); }
   const letter = { multiplicative: 'm', additive: 'a', power: 'p', shin: 's', probit: 'pr' }[get('DevigMethod').toLowerCase()];
@@ -1326,7 +1330,7 @@ async function cnoFetchCnoSettings() {
   const html = await fetch(CNO_SETTINGS_URL, { credentials: 'include', cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(`CNO Settings page: ${r.status}`); return r.text(); });
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const fields = cnoReadCnoSettingsDoc(doc);
-  if (!fields || !fields.length) throw new Error("couldn't read CNO's Settings page (are you signed in to CNO in this browser?)");
+  if (!fields || !fields.length) throw new Error("couldn't read CNO's Settings page");
   return { html, doc, fields };
 }
 
@@ -1915,7 +1919,8 @@ async function cnoCnoFairForNow(gameUrl, key) {
     return { rows, target, p: fairOf(target), fairOf };
   };
   const one = async (off) => {
-    const r = read(await cnoFetchGameTable(at(off)));
+    // A read of the same page from the same moment (the leg's own method, a ↻) is shared
+    const r = read(await cnoFetchGameTable(at(off), { maxAge: 5000 }));
     if (!r.target || !(r.p > 0 && r.p < 1)) throw new Error('no fair odds for this line');
     return r;
   };

@@ -167,7 +167,7 @@ function lhHedgeInfo(row, heads) {
   const dt = dateCell && dateCell.querySelector('datetime');
   const eventCell = at(heads.indexOf('event'));
   const dateRaw = dt ? (dt.dataset.lhOrig || dt.textContent).replace(/\s+/g, ' ').trim() : text('date');
-  const second = heads[1] && /%$/.test(heads[1]) ? 1 : -1;
+  const second = heads[1] && /%$/.test(heads[1]) && !/^sharp /.test(heads[1]) ? 1 : -1; // not Add Sharp's column
   const fairI = heads.indexOf('fair odds');
   return {
     hedge: cols.hedge, fair: fairI >= 0 ? cnoCellText(row.children[fairI]) : '',
@@ -204,6 +204,8 @@ function lhBuildSingleCard(row, info) {
   const m = parseFloat(info.metric);
   left.appendChild(lhEl('div', `lh-card-ev${isFinite(m) && m < 0 ? ' lh-neg' : ''}`, lhPct1(info.metric)));
   if (info.second) left.appendChild(lhEl('div', 'lh-hcard-metric2', `${info.secondHead.replace(/%$/, '').toUpperCase()} ${lhPct1(info.second)}`));
+  const scLine = typeof cnoScCardLine === 'function' ? cnoScCardLine(row) : null; // Add Sharp: "Sharp 3.9%"
+  if (scLine) left.appendChild(scLine);
   card.appendChild(left);
 
   const main = lhEl('div', 'lh-card-main');
@@ -474,7 +476,14 @@ function lhOpenHedgeSheet(card, rowArg) {
   const row = rowArg || lhHedgeRows.get(card); // rowArg: the desktop calc popup opens it from a table row
   if (!row || !row.isConnected) return;
   const info = lhHedgeInfo(row, cnoSlipHeads(row.closest('table')));
-  if (lhPromoPage()) { lhOpenPromoSheet(row, info); return; }
+  if (lhPromoPage()) {
+    // +EV profit strategy: the same Calc+ as Positive EV, with the page's promo filled in (phone and
+    // desktop); a hedge strategy keeps the promo sheet with both bets
+    const preset = lhDeskCalcPreset(row);
+    if (preset) lhOpenActions(null, row, preset);
+    else lhOpenPromoSheet(row, info);
+    return;
+  }
   document.getElementById('lh-actions')?.remove();
 
   const wrap = lhEl('div', 'lh-sheet-wrap');
@@ -652,7 +661,7 @@ function lhOpenHedgeSheet(card, rowArg) {
   balance();
   draw();
 
-  // ---- This line's odds at every book ----
+  // ---- This line's odds by book ----
   if (info.eventLink && typeof cnoMarketOdds === 'function') {
     const box = lhEl('div', 'lh-bet-mkt');
     box.appendChild(lhMktLabel(info.eventLink));
@@ -661,7 +670,7 @@ function lhOpenHedgeSheet(card, rowArg) {
     sheet.appendChild(box);
     const load = (fresh) => {
       body.replaceChildren(document.createTextNode('Loading odds…'));
-      cnoMarketOdds(info.eventLink.href, info.a.book, fresh).then(d => {
+      cnoMarketOdds(info.eventLink.href, info.a.book, fresh, 'sheet').then(d => {
         if (!box.isConnected) return;
         box.replaceChildren(lhMktLabel(info.eventLink), cnoMarketOddsView(d, { limit: 5, fv: true, hedgeBook: info.b.book, onRefresh: () => load(true) }));
       }).catch(err => { if (box.isConnected) body.replaceChildren(cnoMarketOddsError(err, () => load(true))); });
@@ -840,7 +849,7 @@ function lhOddsAtEveryBook(sheet, info, hedgeBook) {
   sheet.appendChild(box);
   const load = (fresh) => {
     body.replaceChildren(document.createTextNode('Loading odds…'));
-    cnoMarketOdds(info.eventLink.href, info.a.book, fresh).then(d => {
+    cnoMarketOdds(info.eventLink.href, info.a.book, fresh, 'sheet').then(d => {
       if (!box.isConnected) return;
       box.replaceChildren(lhMktLabel(info.eventLink), cnoMarketOddsView(d, { limit: 5, fv: true, hedgeBook, onRefresh: () => load(true) }));
     }).catch(err => { if (box.isConnected) body.replaceChildren(cnoMarketOddsError(err, () => load(true))); });
@@ -854,11 +863,13 @@ function lhFilterToThis(sheet, info) {
   if (!info.hedge && info.a.name && lhF('TextBoxBetNameContains')) filters.push(['Name', () => setTextFilterAndUpdate('TextBoxBetNameContains', `"${extractBetNameForFilter(info.a.name)}"`)]);
   if (info.league && lhF('DropDownListLeague')) filters.push(['League', () => applyDropdownFilter('DropDownListLeague', 'League', info.league)]);
   if (info.a.book && lhBookSelect()) filters.push(['Sportsbook', () => applySportsbookFilter(info.a.book)]);
-  if (!filters.length) return;
-  sheet.appendChild(lhEl('div', 'lh-sheet-label', 'Filter to this'));
-  const chips = lhEl('div', 'lh-sheet-chips');
-  filters.forEach(([label, fn]) => chips.appendChild(lhSheetAct(label, LH_ICONS.filter, fn, 'lh-sheet-chip')));
-  sheet.appendChild(chips);
+  if (filters.length) {
+    sheet.appendChild(lhEl('div', 'lh-sheet-label', 'Filter to this'));
+    const chips = lhEl('div', 'lh-sheet-chips');
+    filters.forEach(([label, fn]) => chips.appendChild(lhSheetAct(label, LH_ICONS.filter, fn, 'lh-sheet-chip')));
+    sheet.appendChild(chips);
+  }
+  lhExcludeThis(sheet, { eventLink: info.eventLink, market: info.market, betName: info.hedge ? '' : info.a.name, league: info.league }, lhSheetAct);
 }
 function lhShowSheet(wrap) {
   document.body.appendChild(wrap);
@@ -1245,7 +1256,7 @@ function lhBoostPicker(anchor) {
 // ====================================================
 // DESKTOP CALC POPUP (setting "Use the new Calc popup (desktop)", on by default)
 // On desktop, Calc on Positive EV and the two-bet / promo pages opens the phone's calc sheet in a
-// laptop layout instead of CNO's calc: the bet and its numbers on the left, the odds at every book
+// laptop layout instead of CNO's calc: the bet and its numbers on the left, the odds by book
 // on the right. Same builders as the phone (lhOpenActions / lhOpenHedgeSheet), so the math is the
 // same; promo pages still fill CNO's own calc (kept out of sight). "CNO's original calc" opens
 // CNO's. The Devigger / Sharp FV hover buttons next to Calc are hidden while this is on.
@@ -1293,7 +1304,7 @@ function lhDeskCalcOpen(row) {
 // conversion; Odds Boost rows as Profit boost, Odds Surge or Full wager boost, whichever the page uses
 function lhDeskCalcPreset(row) {
   const page = lhHedgePage();
-  if (!/^(free-bet-converter|odds-boost|bet-and-get|win-and-get)$/.test(page)) return null;
+  if (!/^(free-bet-converter|odds-boost|risk-free-bet|bet-and-get|win-and-get)$/.test(page)) return null;
   const table = row.closest('table');
   if (!table || lhHedgeCols(cnoSlipHeads(table)).hedge) return null;
   if (page === 'free-bet-converter') return { promo: 'free' };
@@ -1303,7 +1314,8 @@ function lhDeskCalcPreset(row) {
     return { promo: type === 'surge' ? 'surge' : type === 'full' ? 'full' : 'boost', value: b ? b.value : '' };
   }
   const frac = typeof cnoPromoReturnFrac === 'function' ? cnoPromoReturnFrac() : NaN;
-  return { promo: page === 'bet-and-get' ? 'betget' : 'winget', value: frac > 0 ? `${Math.round(frac * 10000) / 100}%` : '' };
+  // Risk Free Bet: the refund's worth (Reward × the free credit conversion, e.g. 100% × 70% = 70%)
+  return { promo: page === 'risk-free-bet' ? 'risk' : page === 'bet-and-get' ? 'betget' : 'winget', value: frac > 0 ? `${Math.round(frac * 10000) / 100}%` : '' };
 }
 // Both bets' QR codes side by side (desktop hedge popup)
 function lhQrBoth(items) {
@@ -1331,13 +1343,13 @@ function lhQrBoth(items) {
   }, 0);
 }
 // Two-bet popups (Arbitrage, Low Hold, Hedge strategy): both bets side by side, big numbers under
-// them, then the odds at every book, all in one scrolling column
+// them, then the odds by book, all in one scrolling column
 function lhDeskHedgeLayout(sheet, top, row) {
   const body = lhEl('div', 'lh-desk-hedge');
   const pair = lhEl('div', 'lh-desk-pair');
   const tools = lhEl('div', 'lh-desk-toptools');
   if (top) top.appendChild(tools);
-  // Under the numbers: the odds at every book (only as wide as it needs), and beside it Copy for
+  // Under the numbers: the odds by book (only as wide as it needs), and beside it Copy for
   // Discord, Filter to this and the other links
   const lower = lhEl('div', 'lh-desk-lower');
   const aside = lhEl('div', 'lh-desk-aside');
@@ -1378,7 +1390,7 @@ function lhDeskHedgeLayout(sheet, top, row) {
   }))).observe(sheet, { childList: true });
   return body;
 }
-// The phone sheet -> two columns: everything on the left, the odds at every book on the right
+// The phone sheet -> two columns: everything on the left, the odds by book on the right
 function lhDeskCalcLayout(wrap, row) {
   wrap.classList.add('lh-desk-calc');
   const sheet = wrap.querySelector('.lh-sheet');

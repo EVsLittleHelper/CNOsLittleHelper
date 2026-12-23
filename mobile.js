@@ -189,7 +189,10 @@ function lhBuildCard(row, info) {
   lhCardRows.set(card, row);
 
   const evNum = parseFloat(info.ev);
-  card.appendChild(lhEl('div', `lh-card-ev${isFinite(evNum) && evNum < 0 ? ' lh-neg' : ''}`, info.ev.replace(/(\.\d)\d+%$/, '$1%')));
+  const evBox = lhEl('div', `lh-card-ev${isFinite(evNum) && evNum < 0 ? ' lh-neg' : ''}`, info.ev.replace(/(\.\d)\d+%$/, '$1%'));
+  const scLine = typeof cnoScCardLine === 'function' ? cnoScCardLine(row) : null; // Add Sharp: "Sharp 3.9%"
+  if (scLine) evBox.appendChild(scLine);
+  card.appendChild(evBox);
 
   const main = lhEl('div', 'lh-card-main');
   const bet = lhEl('div', 'lh-card-bet');
@@ -463,6 +466,7 @@ if (window.visualViewport) {
 function lhCloseActions() {
   const s = document.getElementById('lh-actions');
   if (!s) return;
+  try { cnoGameCancel('sheet'); } catch (e) { /* ignore */ } // its reads still waiting aren't sent
   if (s.classList.contains('lh-desk-calc') && typeof lhDeskCalcClosed === 'function') lhDeskCalcClosed();
   s.classList.remove('lh-open');
   setTimeout(() => s.remove(), 180);
@@ -796,6 +800,10 @@ function lhOpenActions(card, rowArg, preset) {
         if ((c.promo === 'risk' || c.promo === 'betget') && c.conv > 0) u.searchParams.set('FinalOdds', `#=${o};${c.promo === 'risk' ? 'r' : 'n'}=${cnoPromoX(c.conv)}x`);
         else if (c.boostedAm && c.promo !== 'boost') u.searchParams.set('FinalOdds', c.boostedAm.replace('+', ''));
         else u.searchParams.set('FinalOdds', o);
+        // CNO's Devigger can't take Win & Get (it gets the boosted odds) or a free bet: the NSL
+        // Devigger gets them as "#=800;w=.2x" and promo=free
+        if (c.promo === 'winget' && c.val > 0) u.searchParams.set('NslFinalOdds', `#=${o};w=${cnoPromoX(c.val / 100)}x`);
+        if (c.promo === 'free') u.searchParams.set('NslPromo', 'free');
       }
       ['Boost_Bool', 'Boost_Text', 'Boost_Type'].forEach(k => u.searchParams.delete(k));
       if (c.promo === 'boost' && c.boost > 0) { u.searchParams.set('Boost_Bool', '1'); u.searchParams.set('Boost_Text', String(c.boost)); u.searchParams.set('Boost_Type', '0'); }
@@ -821,7 +829,7 @@ function lhOpenActions(card, rowArg, preset) {
   if (devigUrl()) main.appendChild(act('Devigger', cnoIconSvg('devig', 18), () => { const u = devigUrl(); if (u) window.open(u, '_blank', 'noopener'); }, '', true));
   sheet.appendChild(main);
 
-  // ---- This line's odds at every book ----
+  // ---- This line's odds by book ----
   if (info.eventLink) {
     const box = lhEl('div', 'lh-bet-mkt');
     box.appendChild(lhMktLabel(info.eventLink));
@@ -830,7 +838,7 @@ function lhOpenActions(card, rowArg, preset) {
     sheet.appendChild(box);
     const load = (fresh) => {
       body.replaceChildren(document.createTextNode('Loading odds…'));
-      cnoMarketOdds(info.eventLink.href, info.book, fresh).then(d => {
+      cnoMarketOdds(info.eventLink.href, info.book, fresh, 'sheet').then(d => {
         if (!box.isConnected) return;
         box.replaceChildren(lhMktLabel(info.eventLink), cnoMarketOddsView(d, { limit: 5, fv: true, onRefresh: () => load(true) }));
       }).catch(err => { if (box.isConnected) body.replaceChildren(cnoMarketOddsError(err, () => load(true))); });
@@ -896,6 +904,7 @@ function lhOpenActions(card, rowArg, preset) {
     filters.forEach(([label, fn]) => chips.appendChild(act(label, LH_ICONS.filter, fn, 'lh-sheet-chip')));
     sheet.appendChild(chips);
   }
+  lhExcludeThis(sheet, { eventLink: info.eventLink, market: info.market, betName: info.betName, league: info.league }, act);
 
   document.body.appendChild(wrap);
   lhFitToScreen(wrap);
@@ -1446,6 +1455,7 @@ function lhOpenFilters(refill, focusKey) {
   const mk = (label, cls, fn) => { const b = lhEl('button', `lh-fbtn ${cls}`, label); b.type = 'button'; b.addEventListener('click', fn); return b; };
   foot.appendChild(mk('Clear', '', () => {
     clearAllPageFilters(getFilterAccordionContainer() || document);
+    cnoClearTapped(); // twice within 2 seconds: the slip too
     // Fill the sheet again from the cleared panel (and your CNO defaults, which can take a moment)
     lhOpenFilters(true);
     setTimeout(() => { if (lhFilterForm) lhOpenFilters(true); }, 500);
@@ -1454,6 +1464,8 @@ function lhOpenFilters(refill, focusKey) {
     lhWriteFilters(F);
     openSaveFilterModal(getFilterAccordionContainer() || document);
   }));
+  // Add Sharp (where your sharp sets apply): the sharps' EV% under CNO's on the top 25 cards
+  if (typeof cnoScApplies === 'function' && cnoScApplies()) foot.appendChild(mk(cnoScLabel(), '', () => { lhCloseFilters(); cnoScRun(); }));
   foot.appendChild(mk('Update', 'lh-fbtn-primary', lhFiltersUpdate));
   sheet.appendChild(foot);
 
@@ -1978,6 +1990,33 @@ function lhPullToClose(handle, getSheet, isOpen, close) {
   handle.addEventListener('pointercancel', end);
 }
 
+// ---- "Exclude this" (phone sheets; the desktop does it from the table) ----
+// Event / Market / Name: the desktop table's excludes (-"…" added to the filter box, then Update;
+// a name loses its Over / Under and line, as on desktop). League: unticked in Refine: Leagues (its
+// rows hide at once), only while League is "All", as on desktop. Saved and cleared like the desktop's.
+function lhExcludeThis(sheet, x, act) {
+  const has = (s) => document.querySelector(`[id$="${s}"]`);
+  const list = [];
+  if (x.league && has('DropDownListLeague') && isAllValue(getLeagueDropdown()) && document.getElementById('cno-multi-league')) {
+    list.push(['League', () => {
+      const cur = cnoMultiLeagueSelection || getMultiLeagueChoices();
+      const lc = String(x.league).trim().toLowerCase();
+      if (!cur.some(n => n.toLowerCase() === lc)) { showSavedFilterToast('Already excluded.'); return; }
+      setMultiLeagueSelection(cur.filter(n => n.toLowerCase() !== lc));
+    }]);
+  }
+  if (x.eventLink && has('TextBoxEventNameContains')) list.push(['Event', () => cnoAddExcludeAndUpdate('TextBoxEventNameContains', `"${getCleanEventText(x.eventLink)}"`)]);
+  if (x.market && has('TextBoxMarketNameContains')) list.push(['Market', () => cnoAddExcludeAndUpdate('TextBoxMarketNameContains', `"${x.market}"`)]);
+  // (no quotes around a name: CNO's exclude doesn't work on a quoted name)
+  if (x.betName && has('TextBoxBetNameContains')) list.push(['Name', () => cnoAddExcludeAndUpdate('TextBoxBetNameContains', extractBetNameForFilter(x.betName))]);
+  if (!list.length) return;
+  sheet.appendChild(lhEl('div', 'lh-sheet-label', 'Exclude this'));
+  const chips = lhEl('div', 'lh-sheet-chips');
+  const icon = EXCLUDE_FILTER_ICON_SVG.replace(/width="15" height="15"/, 'width="16" height="16"');
+  list.forEach(([label, fn]) => chips.appendChild(act(label, icon, fn, 'lh-sheet-chip lh-sheet-chip-x')));
+  sheet.appendChild(chips);
+}
+
 // Short notice with Undo, just above the slip bar
 function lhToast(text, undo) {
   document.getElementById('lh-toast')?.remove();
@@ -2139,10 +2178,10 @@ try {
 if (window.visualViewport) ['resize', 'scroll'].forEach(n => window.visualViewport.addEventListener(n, lhFitPlainBar));
 } catch (e) { if (typeof cnoDiag !== 'undefined') cnoDiag.note('mobile:1934', e); }
 
-// "Odds at every book" with, on the right, a link to the bet's game page (CNO's own page, at this bet)
+// "Odds by book" with, on the right, a link to the bet's game page (CNO's own page, at this bet)
 function lhMktLabel(eventLink) {
   const row = lhEl('div', 'lh-sheet-label lh-mkt-label');
-  row.appendChild(lhEl('span', '', 'Odds at every book'));
+  row.appendChild(lhEl('span', '', 'Odds by book'));
   if (eventLink && eventLink.href) {
     const a = lhEl('a', 'lh-mkt-game', 'Game odds ↗');
     a.href = eventLink.href;
@@ -2584,7 +2623,7 @@ function lhOpenTips() {
   sheet.appendChild(lhEl('div', 'lh-sheet-grab'));
   sheet.appendChild(lhEl('div', 'lh-tips-title', 'Tips and shortcuts'));
   const all = [
-    ['Cards', [['tap', 'Open the bet: calc, QR, Devigger, odds at every book'], ['\u2192', 'Swipe right: add to or take out of your bet slip'], ['\u2190', 'Swipe left: the same as a tap']]],
+    ['Cards', [['tap', 'Open the bet: calc, QR, Devigger, odds by book'], ['\u2192', 'Swipe right: add to or take out of your bet slip'], ['\u2190', 'Swipe left: the same as a tap']]],
     ['Filters', [['tap', 'Tap a chip to change that filter'], ['hold', 'Hold a chip to remove it (Undo comes up)'], ['hold', 'Hold Filters for your saved filters'], ['\u2193', 'Pull the list down past the mark to refresh']]],
     ['Bet slip', [['tap', 'Tap the slip bar to open it'], ['hold', 'Hold the slip bar to clear the slip'], ['\u2190', 'Swipe a leg left to remove it'], ['tap', 'Tap the CNO or 1/2 badge on a leg to see where its fair odds came from']]],
     ['Sharing', [['hold', 'Hold Copy for Discord to copy without opening Discord']]],
@@ -2890,7 +2929,7 @@ function lhSharpsRow(cmp, cmpRow, info, calc, redraw) {
     rf.classList.add('cno-spin');
     row.sub.textContent = 'loading…';
     try {
-      sinfo.table = fresh ? await cnoFetchGameTable(sinfo.gameUrl) : await cnoGameTableCached(sinfo.gameUrl);
+      sinfo.table = fresh ? await cnoFetchGameTable(sinfo.gameUrl, { group: 'sheet' }) : await cnoGameTableCached(sinfo.gameUrl, 30000, false, 'sheet');
       const res = await cnoComputeSharp(Object.assign({}, sinfo));
       const out = res.usable ? await cnoSharpFinals(res, 0) : res;
       if (my !== gen) return;

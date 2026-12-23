@@ -96,9 +96,16 @@ function cnoVoidRowP(t, r) {
   return d > 1 ? 1 / d : NaN;
 }
 
+// Void reads: background priority, and any read since the slip's odds were read will do (they're no
+// older than the slip's own odds; switching CNO / Sharps then reads nothing new)
+function cnoVoidRead(url) {
+  const at = cnoSlip.legs.reduce((m, l) => Math.min(m, l.oddsAt || Infinity), Infinity);
+  return cnoGameTableCached(url, isFinite(at) ? Math.max(30000, Date.now() - at) : 30000, true, 'slip');
+}
+
 // A push / quarter line: the half-point lines either side of the whole number
 async function cnoVoidLadder(l, k) {
-  const t = await cnoGameTableCached(l.gameUrl);
+  const t = await cnoVoidRead(l.gameUrl);
   const rows = cnoVoidRows(t);
   const stem = k.stem.toLowerCase();
   const pAt = (x) => {
@@ -137,7 +144,7 @@ async function cnoVoidLadder(l, k) {
 // The tie: the 3-way twin's Draw (your sharps when on and they have the whole 3-way, else CNO's)
 // A 3-way market of this game by name: { t, rows, draw, name } (null if the game has none)
 async function cnoVoidThreeWay(l, name) {
-  const t = await cnoGameTableCached(l.gameUrl);
+  const t = await cnoVoidRead(l.gameUrl);
   const sel = t.cnoDoc && t.cnoDoc.querySelector('select[id$="DropDownListMarket"]');
   const opt = sel && Array.from(sel.options).find(o => o.textContent.trim().toLowerCase() === name.toLowerCase());
   if (!opt) return null;
@@ -145,7 +152,7 @@ async function cnoVoidThreeWay(l, name) {
   u.searchParams.set('market_id', opt.value);
   u.searchParams.delete('side_id');
   u.searchParams.delete('submarket_id');
-  let t3 = await cnoGameTableCached(u.href);
+  let t3 = await cnoVoidRead(u.href);
   let rows = cnoVoidRows(t3);
   let draw = rows.find(r => /^(draw|tie)$/i.test(cnoVoidRowName(r)));
   if (!draw) {
@@ -154,16 +161,49 @@ async function cnoVoidThreeWay(l, name) {
     const common = ss && Array.from(ss.options).find(o => /^common$/i.test(o.textContent.trim()));
     if (common) {
       u.searchParams.set('submarket_id', common.value);
-      t3 = await cnoGameTableCached(u.href);
+      t3 = await cnoVoidRead(u.href);
       rows = cnoVoidRows(t3);
       draw = rows.find(r => /^(draw|tie)$/i.test(cnoVoidRowName(r)));
     }
   }
   return draw ? { t: t3, rows, draw, name: opt.textContent.trim() } : null;
 }
+// A half / period moneyline with no 3-way: the tie from that period's spread lines, the bet's team
+// at +0.5 minus at -0.5 (or the other team's lines the other way round), CNO's fair odds
+async function cnoVoidTieLadder(l) {
+  const period = String(l.market || '').replace(/\s*moneyline( 2-way)?$/i, '').trim();
+  if (!period || period.toLowerCase() === String(l.market || '').trim().toLowerCase()) return null;
+  const t = await cnoVoidRead(l.gameUrl);
+  const sel = t.cnoDoc && t.cnoDoc.querySelector('select[id$="DropDownListMarket"]');
+  const re = new RegExp(`^${period.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (point spread|spread|goal spread|puck line|run line|handicap)$`, 'i');
+  const opt = sel && Array.from(sel.options).find(o => re.test(o.textContent.trim()));
+  if (!opt) return null;
+  const u = new URL(l.gameUrl, window.location.origin);
+  u.searchParams.set('market_id', opt.value);
+  u.searchParams.delete('side_id');
+  u.searchParams.delete('submarket_id');
+  const ts = await cnoVoidRead(u.href);
+  const lines = cnoVoidRows(ts).map(r => {
+    const m = cnoVoidRowName(r).match(/^(.*?)\s*([+-]?\d+(?:\.\d+)?)\s*$/);
+    return m ? { name: m[1].trim().toLowerCase(), x: parseFloat(m[2]), r } : null;
+  }).filter(Boolean);
+  const team = String(l.betName || '').trim().toLowerCase();
+  const pAt = (name, x) => { const e = lines.find(z => z.name === name && Math.abs(z.x - x) < 1e-9); return e ? cnoVoidRowP(ts, e.r) : NaN; };
+  const other = (lines.find(z => z.name !== team) || {}).name;
+  let hi = pAt(team, 0.5), lo = pAt(team, -0.5);
+  if (!(hi > 0) && other) hi = 1 - pAt(other, -0.5);
+  if (!(lo > 0) && other) lo = 1 - pAt(other, 0.5);
+  const q = hi - lo;
+  if (!(q > 0 && q < CNO_VOID_LADDER_MAX)) return null;
+  return { q, src: 'tieladder', from: opt.textContent.trim() };
+}
+
 async function cnoVoidTie(l, k, sharp) {
   let tw = await cnoVoidThreeWay(l, k.twin), est = false;
   if (!tw) {
+    // No 3-way: the period's spread lines at +0.5 / -0.5
+    const lad = await cnoVoidTieLadder(l).catch(() => null);
+    if (lad) return lad;
     // No 3-way for this period: the first period / quarter / half's, cut to lean low
     const sib = k.twin.replace(/\b(2nd|3rd|4th)\b/i, '1st').replace(/\s*\((Excluding|Including) Overtime\)/i, '');
     if (sib.toLowerCase() !== k.twin.toLowerCase()) tw = await cnoVoidThreeWay(l, sib);
@@ -292,9 +332,12 @@ function cnoSlipLegVoid(l) {
   const ov = l.voidOv || {};
   parts.forEach(p => { if (!p.loading && p.kind !== 'injury' && isFinite(ov[p.kind])) { p.calc = p.q; p.q = ov[p.kind]; p.ov = true; } });
   if (half && isFinite(ov.half)) half = Object.assign({}, half, { calc: half.q, q: ov.half, ov: true });
+  // A tie that couldn't be worked out (no 3-way and no +0.5 / -0.5 lines): your own % if you typed one
+  const unknownTie = !!(k && k.type === 'tie' && e && e.status === 'none');
+  if (unknownTie && isFinite(ov.tie)) parts.push({ kind: 'tie', q: ov.tie, ov: true, calc: NaN, e: { src: 'own' } });
   const qs = parts.filter(p => !p.loading).map(p => p.q);
   const q = 1 - qs.reduce((a, x) => a * (1 - x), 1);
-  return { q, half: q > 0 ? null : half, parts, inj, loading: parts.some(p => p.loading) };
+  return { q, half: q > 0 ? null : half, parts, inj, loading: parts.some(p => p.loading), unknownTie: unknownTie && !isFinite(ov.tie) };
 }
 
 // ---------- EV with the voids ----------
@@ -438,7 +481,7 @@ function cnoSlipVoidChips(x) {
       return;
     }
     s.classList.add('cno-void-edit');
-    s.title = `${s.title ? s.title + ' ' : ''}${ov ? `You set this (worked out: ${cnoVoidPct(calc)}).` : 'Click to type your own %.'}`;
+    s.title = `${s.title ? s.title + ' ' : ''}${ov ? (isFinite(calc) ? `You set this (worked out: ${cnoVoidPct(calc)}).` : 'You set this.') : 'Click to type your own %.'}`;
     s.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); cnoSlipVoidEditing = id; cnoSlipVoidEditText = null; cnoSlipRender(true); });
     if (ov) {
       s.classList.add('cno-void-ov');
@@ -454,7 +497,9 @@ function cnoSlipVoidChips(x) {
     const pct = cnoVoidPct(p.q);
     if (p.kind === 'tie') {
       const e = p.e;
-      const s = chip(`Tie ${pct}`, e.src === 'sharp3' ? `Your sharp books' 3-way price for the tie (${e.books} book${e.books === 1 ? '' : 's'}): this leg voids ${pct} of the time.`
+      const s = chip(`Tie ${pct}`, e.src === 'own' ? 'Your own tie chance (no 3-way or +0.5 / -0.5 lines posted for this period).'
+        : e.src === 'tieladder' ? `From CNO's fair odds on the ${e.from} +0.5 / -0.5 lines (no 3-way posted): this leg voids ${pct} of the time.`
+        : e.src === 'sharp3' ? `Your sharp books' 3-way price for the tie (${e.books} book${e.books === 1 ? '' : 's'}): this leg voids ${pct} of the time.`
         : e.src === 'est' ? `Estimate: no 3-way market for this period, so this is the ${e.from} draw, cut by a quarter to lean low.`
           : `CNO's fair odds for the tie in the 3-way market: this leg voids ${pct} of the time.`);
       editable(s, 'tie', p.q, p.ov, p.calc);
@@ -473,6 +518,11 @@ function cnoSlipVoidChips(x) {
       s.appendChild(x2);
     }
   });
+  // No 3-way and no +0.5 / -0.5 lines: say so (click to type your own %)
+  if (v.unknownTie) {
+    const s = chip('Tie ?', "Tie chance unknown: no 3-way and no +0.5 / -0.5 spread lines are posted for this period, so a tie isn't counted.", 'cno-void-wait');
+    editable(s, 'tie', 0, false, NaN);
+  }
   if (v.half) {
     const s = chip(`½ ${cnoVoidPct(v.half.q)}`, `Quarter line: lands on ${v.half.e.W} ${cnoVoidPct(v.half.q)} of the time; half the stake pushes and half ${v.half.type === 'win' ? 'wins' : 'loses'}.`);
     editable(s, 'half', v.half.q, v.half.ov, v.half.calc);
@@ -500,20 +550,24 @@ function cnoSlipVoidChips(x) {
   return wrap.childElementCount ? wrap : null;
 }
 
-function cnoSlipVoidRows(c) {
-  if (!c.voids) return c.voidLoading ? cnoSlipEl('div', 'cno-void-rows cno-void-sum', 'Checking which legs can void…') : null;
+// "Something voids 4.2% · boost lost 1.1%": shown on the CNO | Sharps line (bet-slip.js)
+function cnoSlipVoidSumText(c) {
+  if (!c.voids) return c.voidLoading ? 'Checking which legs can void…' : '';
   const v = c.voids;
-  const box = cnoSlipEl('div', 'cno-void-rows');
   const promoName = { boost: 'Boost', surge: 'Odds Surge', full: 'Boost', risk: 'Risk-free', betget: 'Bet & Get', winget: 'Win & Get', free: 'Free bet' }[c.promo] || 'Promo';
   const bits = [];
   if (v.pAny > 0) bits.push(`Something voids ${cnoVoidPct(v.pAny)}`);
   if (v.pHalf > 0) bits.push(`a quarter line lands on its number ${cnoVoidPct(v.pHalf)}`);
   if (v.pLost > 0) bits.push(`${promoName.toLowerCase()} ${v.back ? 'voided (comes back)' : 'lost'} ${cnoVoidPct(v.pLost)}`);
   if (v.keepReward) bits.push('reward already paid');
-  if (bits.length) {
-    const s = bits.join(' · ');
-    box.appendChild(cnoSlipEl('div', 'cno-void-sum', s.charAt(0).toUpperCase() + s.slice(1)));
-  }
+  const s = bits.join(' · ');
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+
+function cnoSlipVoidRows(c) {
+  if (!c.voids) return null;
+  const v = c.voids;
+  const box = cnoSlipEl('div', 'cno-void-rows');
   const field = (key, ph, w, label, title) => {
     const inp = document.createElement('input');
     inp.type = 'text';

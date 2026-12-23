@@ -267,15 +267,17 @@ function cnoDiagSend(text) {
           try { if (typeof runAll === 'function') runAll(); } catch (e) { cnoDiag.note('watchdog', e); }
         });
       }
-      // The half-second loop: if the steps haven't run in the last 2 seconds, run them from here
-      let last = cnoDiag.runs || 0;
+      // The half-second loop: if it hasn't ticked in the last 2 seconds, run the steps from here
+      // (it ticks every half second but runs the steps only when the page changed)
+      const beat = () => (cnoDiag.ticks || 0) + (cnoDiag.runs || 0);
+      let last = beat();
       setInterval(() => {
-        const now = cnoDiag.runs || 0;
+        const now = beat();
         if (now === last && !document.hidden && typeof runAll === 'function') {
           if (!cnoDiag.watchLoop) { cnoDiag.watchLoop = true; if (typeof cnoBootMark === 'function') cnoBootMark('watchdog: running the page steps'); }
           try { runAll(); } catch (e) { /* noted per step */ }
         }
-        last = cnoDiag.runs || 0;
+        last = beat();
       }, 2000);
     } catch (e) { cnoDiag.note('watchdog', e); }
   }, 4000);

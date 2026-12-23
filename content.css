@@ -1890,7 +1890,7 @@ html.lh-mobile .cno-slip-qr.lh-slip-qr svg { width: 15px; height: 15px; }
 html.lh-mobile .cno-slip-bar .cno-slip-was { display: inline !important; font-size: 0.8em; color: #b6c0cc; margin-right: 4px; }
 html.lh-mobile .cno-slip-bar .cno-slip-was::after { border-top-color: #b6c0cc; }
 
-/* A line's odds at every book (slip legs priced with CNO's fair odds; phone bet sheet) */
+/* A line's odds by book (slip legs priced with CNO's fair odds; phone bet sheet) */
 .cno-slip-mkt { min-width: 300px; max-width: 460px; }
 .cno-mkt-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .cno-mkt-table th { font-size: 11px; font-weight: 600; color: #64748b; padding: 3px 6px; border-bottom: 1px solid #e2e8f0; white-space: normal; line-height: 1.25; vertical-align: bottom; }
@@ -1908,7 +1908,7 @@ td.cno-mkt-none { color: #cbd5e1; }
 .cno-mkt-more { border: 1px solid #e2e8f0; background: #fff; color: #0369a1; font-weight: 700; font-size: 12px; border-radius: 7px; padding: 4px 9px; cursor: pointer; }
 .cno-mkt-time { margin-left: auto; }
 
-/* Phone bet sheet: full event link, QR beside the book button, promo, Sharps line, odds at every book */
+/* Phone bet sheet: full event link, QR beside the book button, promo, Sharps line, odds by book */
 .lh-bet-game { margin-top: 3px; }
 a.lh-bet-event { color: #0369a1 !important; font-weight: 700; text-decoration: none !important; }
 .lh-bet-headright { display: flex; align-items: center; gap: 16px; flex: 0 0 auto; } /* room between QR and the book: no wrong taps */
@@ -2128,7 +2128,7 @@ html.lh-game-land #lh-app-scroll { padding-bottom: 12px; }
 html.lh-mobile a.cno-slip-action.lh-slip-open { background: #0284c7 !important; border-color: #0284c7 !important; color: #fff !important; }
 html.lh-mobile a.cno-slip-action.lh-slip-open svg { stroke: currentColor; color: #fff; }
 html.lh-mobile a.cno-slip-action.lh-slip-open:active { background: #0369a1 !important; }
-/* Odds at every book: full book names on the phone when they fit, codes otherwise (and on desktop) */
+/* Odds by book: full book names on the phone when they fit, codes otherwise (and on desktop) */
 .cno-mkt-full { display: none; }
 html.lh-mobile .cno-mkt-table:not(.cno-mkt-codes) .cno-mkt-full { display: inline; }
 html.lh-mobile .cno-mkt-table:not(.cno-mkt-codes) .cno-mkt-code { display: none; }
@@ -2291,10 +2291,10 @@ td.cno-days-7, td.cno-days-7 * { color: #d42a22 !important; }
 .lh-meth-tag { margin-left: 6px; margin-right: 0; vertical-align: 1px; }
 #lh-toast > span { white-space: pre-line; }
 
-/* Odds at every book: each book's own fair value (FV column) */
+/* Odds by book: each book's own fair value (FV column) */
 .cno-mkt-table .cno-mkt-fvcol { color: #64748b; border-left: 1px solid #e2e8f0; padding-left: 6px; }
 
-/* % box next to the odds (books priced in %), and the % in the odds-at-every-book table */
+/* % box next to the odds (books priced in %), and the % in the odds-by-book table */
 .lh-odds-pct-row { display: flex; align-items: center; gap: 4px; }
 .lh-odds-pct-row .lh-in { min-width: 0; flex: 1 1 auto; }
 .lh-odds-pct-row .lh-pct-in { flex: 0 0 64px; width: 64px; }
@@ -2442,7 +2442,7 @@ html:not([data-cno-fouc-off]):not(.lh-mobile) layout-body-main-right:has(#Conten
   animation: lh-fouc-reveal 0s linear 4s forwards;
 }
 
-/* "Odds at every book" couldn't load: a plain message and a Try again button */
+/* "Odds by book" couldn't load: a plain message and a Try again button */
 .cno-mkt-error { text-align: center; padding: 10px 0 4px; }
 .cno-mkt-error-text { color: #475569; font-size: 12.5px; }
 .cno-mkt-retry { margin-top: 8px; font: 600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0369a1; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 12px; cursor: pointer; }
@@ -2476,7 +2476,7 @@ td.cno-books-5, td.cno-books-5 * { color: #af8486 !important; }
 .lh-promo-extra:empty { display: none; }
 
 /* Calc+ (desktop): narrower odds box, wider promo dropdown; bigger title, book button and
-   "Odds at every book" text (the % and liquidity line under the odds stays smaller) */
+   "Odds by book" text (the % and liquidity line under the odds stays smaller) */
 .lh-desk-calc .lh-pair:has(.lh-promo-row) { grid-template-columns: minmax(0, 0.6fr) minmax(0, 1.4fr); }
 .lh-desk-calc .lh-pair:has(.lh-odds-pct-row) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
 .lh-desk-calc .lh-bet-head .lh-sheet-name { font-size: 1.45rem; line-height: 1.2; }
@@ -2567,3 +2567,14 @@ html:not(.lh-mobile) .cno-slip-parlay-2 .cno-slip-promo { order: 3; flex-basis: 
 html:not(.lh-mobile) .cno-slip-parlay-2 .cno-slip-promo-sel { max-width: none; padding: 4px 6px; }
 html:not(.lh-mobile) .cno-slip-parlay-2 .cno-slip-promo .cno-calc-boost-field input { width: 84px; padding-right: 8px; }
 html:not(.lh-mobile) .cno-slip-parlay-2 .cno-slip-parlay-odds { font-size: 17px; }
+
+/* Add Sharp: the button beside Update, the "Sharp EV%" column, its hover, the phone card line */
+.cno-sc-btn { margin-left: 6px; padding: 4px 12px; font-size: 13px; font-weight: 600; color: #1d4ed8; background: #fff; border: 1px solid #93c5fd; border-radius: 4px; cursor: pointer; vertical-align: middle; }
+.cno-sc-btn:hover { background: #eff6ff; }
+th.cno-sc-th { cursor: pointer; white-space: nowrap; user-select: none; }
+th.cno-sc-th.cno-sc-sorted::after { content: " \2193"; }
+td.cno-sc-td { font-weight: 600; white-space: nowrap; text-align: center; }
+.lh-card-sharp { display: block; margin-top: 2px; font-size: 0.6rem; font-weight: 600; letter-spacing: 0; white-space: nowrap; color: #111827; }
+.cno-slip-cnocmp { margin-right: auto; flex: 1 1 auto; min-width: 0; font-size: 11px; line-height: 1.3; color: #64748b; }
+/* Phone sheets: "Exclude this" chips (red crossed-out funnel) */
+.lh-sheet-chip-x .lh-sheet-ico { color: #dc2626; }

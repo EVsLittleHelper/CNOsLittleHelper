@@ -118,8 +118,12 @@ function getApRankedTeams(selectedSportKey) {
       const [sport, normName] = key.split('|');
       if (selectedSportKey === 'ALL' || selectedSportKey === sport) {
         if (normName && normName.length > 2) {
-          const schoolName = normName.replace(/\b\w/g, l => l.toUpperCase());
-          teams.push(schoolName);
+          // CNO matches the text exactly, so use the real spelling ("St. John's", "Texas A&M")
+          const plainName = normName.replace(/\b\w/g, l => l.toUpperCase());
+          const realName = (typeof apTeamNamesMap !== 'undefined' && apTeamNamesMap.get(key)) || plainName;
+          teams.push(realName);
+          if (/\bState\b/.test(realName)) teams.push(plainName); // "Michigan St" too, in case CNO shortens it
+          if (normName === 'miami') teams.push('Miami (FL)'); // CNO's name for ESPN's "Miami"
         }
       }
     });
@@ -627,6 +631,22 @@ function cnoStripFilterQueryFromUrl() {
   });
 }
 
+// Clear Filters (button, shortcut or the phone sheet's Clear) twice within 2 seconds: the EV Bet
+// Slip is cleared too, with Undo
+let cnoClearTapAt = 0;
+function cnoClearTapped() {
+  const now = Date.now();
+  const second = now - cnoClearTapAt < 2000;
+  cnoClearTapAt = second ? 0 : now;
+  if (!second || typeof cnoSlip === 'undefined' || !cnoSlip.legs || !cnoSlip.legs.length) return;
+  const n = cnoSlip.legs.length;
+  const before = JSON.parse(JSON.stringify(cnoSlip));
+  cnoSlipClear();
+  if (typeof lhToast === 'function') {
+    lhToast(`Slip cleared (${n} leg${n === 1 ? '' : 's'})`, () => { cnoSlip = before; cnoSlipSave(); cnoSlipRender(true); });
+  }
+}
+
 function clearAllPageFilters(container = document) {
   cnoStripFilterQueryFromUrl();
   sessionStorage.removeItem(AP_TOP25_STORAGE_KEY);
@@ -867,6 +887,7 @@ function setupFilterToggle() {
                         document.getElementById('cno-games-filter-wrapper') || 
                         document;
       clearAllPageFilters(container);
+      cnoClearTapped();
     };
   }
 
@@ -6559,20 +6580,101 @@ function cnoLimiter(n) {
   };
   return (fn) => new Promise((ok, fail) => { queue.push({ fn, ok, fail }); next(); });
 }
-const cnoGameLimit = cnoLimiter(3);
 const cnoDevigLimit = cnoLimiter(6);
-const cnoGameInFlight = new Map(); // url -> promise: the same game page asked for twice at once is read once
+
+// ---------- game page reads: one shared store ----------
+// Every read of a game page goes through here. The same game and market (whichever side) is one
+// entry, so the slip, the sheets, Sharp FV, Add Sharp and the voids share reads. A caller says how
+// old a read it can use (maxAge; 0 = only one still loading). Reads are kept 10 minutes at most,
+// and only the newest 40 (each holds a parsed page), so memory doesn't grow over a long session.
+// What you opened goes first (up to 3 reads at once); background work (Add Sharp, voids) uses at
+// most 2 and waits behind it. A tab in the background reads nothing until it's shown.
+const CNO_GAME_KEEP_MS = 10 * 60 * 1000;
+const CNO_GAME_KEEP_MAX = 40;
+const cnoGameStore = new Map(); // key -> { at, done, job, promise }
+const cnoGameQ = { active: 0, bgActive: 0, hi: [], bg: [] };
+function cnoGameQNext() {
+  while (cnoGameQ.active < 3) {
+    let job = cnoGameQ.hi.shift();
+    if (!job) {
+      if (cnoGameQ.bgActive >= 2 || !cnoGameQ.bg.length) return;
+      job = cnoGameQ.bg.shift();
+    }
+    job.started = true;
+    cnoGameQ.active++;
+    if (job.bg) cnoGameQ.bgActive++;
+    Promise.resolve().then(job.fn).then(job.ok, job.fail).finally(() => {
+      cnoGameQ.active--;
+      if (job.bg) cnoGameQ.bgActive--;
+      cnoGameQNext();
+    });
+  }
+}
+// A background read that something you opened now needs: move it to the front
+function cnoGameQPromote(job) {
+  if (!job || job.started || !job.bg) return;
+  const i = cnoGameQ.bg.indexOf(job);
+  if (i < 0) return;
+  cnoGameQ.bg.splice(i, 1);
+  job.bg = false;
+  cnoGameQ.hi.push(job);
+  cnoGameQNext();
+}
+function cnoWaitVisible() {
+  if (!document.hidden) return Promise.resolve();
+  // Orion (iPhone) can say "hidden" while you're looking at it: a drawn frame counts as shown
+  return new Promise((res) => {
+    let over = false;
+    const done = () => { if (over) return; over = true; document.removeEventListener('visibilitychange', onVis); res(); };
+    const onVis = () => { if (!document.hidden) done(); };
+    document.addEventListener('visibilitychange', onVis);
+    try { requestAnimationFrame(done); } catch (e) { done(); }
+  });
+}
+function cnoGameKey(url) { return url.replace(/([?&])side_id=[^&]*&?/, '$1').replace(/[?&]$/, ''); }
+function cnoGameStorePrune() {
+  const now = Date.now();
+  cnoGameStore.forEach((e, k) => { if (e.done && now - e.at > CNO_GAME_KEEP_MS) cnoGameStore.delete(k); });
+  while (cnoGameStore.size > CNO_GAME_KEEP_MAX) cnoGameStore.delete(cnoGameStore.keys().next().value);
+}
 
 // The game page's odds table isn't in the page itself; CNO loads it right after with a second
 // request (its "delayed load" timer). Do the same, without opening the page.
-function cnoFetchGameTable(gameUrl) {
+// opts: { maxAge (ms; a read at most this old will do), bg (background priority), group (what
+// it's for: 'slip', 'popup', 'sheet', 'sharpcol'; cnoGameCancel drops its reads still waiting) }
+function cnoFetchGameTable(gameUrl, opts) {
+  opts = opts || {};
   const url = new URL(gameUrl, window.location.origin).href;
-  const key = url.replace(/([?&])side_id=[^&]*&?/, '$1').replace(/[?&]$/, '');
-  if (cnoGameInFlight.has(key)) return cnoGameInFlight.get(key);
-  const p = cnoGameLimit(() => cnoFetchGameTableNow(url));
-  cnoGameInFlight.set(key, p);
-  p.finally(() => { if (cnoGameInFlight.get(key) === p) cnoGameInFlight.delete(key); }).catch(() => {});
-  return p;
+  const key = cnoGameKey(url);
+  const hit = cnoGameStore.get(key);
+  if (hit && (!hit.done || Date.now() - hit.at < (opts.maxAge || 0))) {
+    if (!hit.done) hit.groups.add(opts.group || '*');
+    if (!opts.bg) cnoGameQPromote(hit.job);
+    return hit.promise;
+  }
+  const e = { at: Date.now(), done: false, groups: new Set([opts.group || '*']) };
+  e.promise = new Promise((ok, fail) => {
+    e.job = { bg: !!opts.bg, ok, fail, fn: () => cnoWaitVisible().then(() => { e.at = Date.now(); return cnoFetchGameTableNow(url); }) };
+    (e.job.bg ? cnoGameQ.bg : cnoGameQ.hi).push(e.job);
+    cnoGameQNext();
+  });
+  e.promise.then(() => { e.done = true; e.at = Date.now(); e.job = null; }, () => { if (cnoGameStore.get(key) === e) cnoGameStore.delete(key); });
+  cnoGameStore.delete(key);
+  cnoGameStore.set(key, e);
+  cnoGameStorePrune();
+  return e.promise;
+}
+// What they were for is gone (a popup or sheet closed, the slip cleared, Update clicked): reads
+// still waiting in line that nothing else wants are never sent. Ones already sent finish.
+function cnoGameCancel(group) {
+  cnoGameStore.forEach((e, k) => {
+    if (e.done || !e.job || e.job.started || !e.groups.has(group)) return;
+    e.groups.delete(group);
+    if (e.groups.size) return;
+    [cnoGameQ.hi, cnoGameQ.bg].forEach(q => { const i = q.indexOf(e.job); if (i >= 0) q.splice(i, 1); });
+    cnoGameStore.delete(k);
+    e.job.fail(Object.assign(new Error('cancelled'), { cancelled: true }));
+  });
 }
 async function cnoFetchGameTableNow(url) {
   const html = await fetch(url, { credentials: 'include', cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('game page ' + r.status); return r.text(); });
@@ -6615,7 +6717,10 @@ async function cnoFetchGameTableNow(url) {
   if (!content) throw new Error('no odds table in the response');
   const table = new DOMParser().parseFromString(content, 'text/html').querySelector('table[id*="GridView"]');
   if (!table) throw new Error('no odds table in the response');
-  table.cnoDoc = doc; // the page itself (its Market / Sub-market dropdowns)
+  // Only the page's Market / Sub-market dropdowns are kept (not the whole page: memory)
+  const slim = document.implementation.createHTMLDocument('');
+  ['DropDownListMarket', 'DropDownListSubMarket'].forEach(id => { const el = doc.querySelector(`select[id$="${id}"]`); if (el) slim.body.appendChild(slim.importNode(el, true)); });
+  table.cnoDoc = slim;
   return table;
 }
 
@@ -6682,7 +6787,7 @@ async function cnoComputeSharp(info) {
   const comment = (fv.searchParams.get('LegOdds') || '').split('//').slice(1).join('//').trim();
 
   // info.table: a game table already read (the phone bet sheet shares one read with its odds view)
-  const [table, betCode] = await Promise.all([info.table ? Promise.resolve(info.table) : cnoFetchGameTable(info.gameUrl), cnoBookCodeForName(info.bookName)]);
+  const [table, betCode] = await Promise.all([info.table ? Promise.resolve(info.table) : cnoFetchGameTable(info.gameUrl, { group: info.group }), cnoBookCodeForName(info.bookName)]);
   const readAt = new Date();
   const codes = Array.from((table.rows[0] || { cells: [] }).cells).map(c => c.textContent.replace(/\s+/g, '').toUpperCase());
   const rows = Array.from(table.rows).slice(1).filter(r => r.id && r.cells.length > 2);
@@ -6702,7 +6807,7 @@ async function cnoComputeSharp(info) {
       const u = new URL(info.gameUrl, window.location.origin);
       u.searchParams.set('submarket_id', common.value);
       u.searchParams.delete('side_id');
-      const ct = await cnoFetchGameTable(u.href);
+      const ct = await cnoFetchGameTable(u.href, { group: info.group, bg: info.group === 'sharpcol' });
       const cRows = Array.from(ct.rows).slice(1).filter(r => r.id && r.cells.length > 2);
       const want = targetName.replace(/\s+yes$/i, '').trim().toLowerCase();
       const cTarget = cRows.find(r => r.cells[0].textContent.replace(/\s+/g, ' ').trim().toLowerCase() === want);
@@ -6848,6 +6953,7 @@ const CNO_SHARP_ICON_EYE = '<svg viewBox="0 0 24 24" width="13" height="13" fill
 const CNO_SHARP_ICON_EYE_OFF = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
 
 function cnoCloseSharpPopup() {
+  cnoGameCancel('popup');
   if (cnoSharpPopupState && cnoSharpPopupState.el) cnoSharpPopupState.el.remove();
   cnoSharpPopupState = null;
 }
@@ -6894,6 +7000,7 @@ function cnoSyncCalcSharpBtn(container) {
 
 function cnoOpenSharpPopup(btn, anchor) {
   const info = cnoSharpRowInfo(btn);
+  if (info) info.group = 'popup';
   if (!info) return;
   cnoCloseSharpPopup();
   // Opened from the Calc popup: sit beside that popup instead of the table row
@@ -8600,6 +8707,222 @@ window.addEventListener('keydown', (e) => {
   const close = panel.querySelector('[id$="btnClose"]') || document.querySelector('[id$="btnClose"]');
   if (close) { e.preventDefault(); close.click(); }
 }, true);
+
+// ====================================================
+// ADD SHARP: a "Sharp EV%" column ("Sharp Conv%" on the Free Bet page) next to CNO's, from your
+// custom sharp books, for the top 25 rows. Only when you click Add Sharp (again to refresh); gone
+// after Update. Game pages are kept 10 minutes. Not with a hedge profit method.
+// ====================================================
+const CNO_SC_PAGES = /\/site\/tools\/(positive-ev|odds-boost|free-bet-converter|risk-free-bet|bet-and-get|win-and-get)\.aspx$/i;
+const CNO_SC_ROWS = 25;
+const CNO_SC_CACHE_MS = 10 * 60 * 1000;
+const cnoScResults = new WeakMap(); // td -> r
+let cnoScBusy = null; // { done, total }
+
+function cnoScTable() {
+  const t = document.getElementById('ContentPlaceHolderMain_ContentPlaceHolderRight_GridView1');
+  return t && t.tHead && t.tBodies[0] ? t : null;
+}
+function cnoScApplies() {
+  if (typeof userSettings === 'undefined' || !userSettings.customSharpDevig || !cnoSharpConfig) return false;
+  if (!CNO_SC_PAGES.test(location.pathname)) return false;
+  const t = cnoScTable();
+  if (!t) return false;
+  return !Array.from(cnoHeadThs(t)).some(th => /^hedge/i.test(th.textContent.replace(/\s+/g, ' ').trim()));
+}
+function cnoScFree() { return /free-bet-converter\.aspx$/i.test(location.pathname); }
+function cnoScRows(table) {
+  return Array.from(table.tBodies[0].rows).filter(r => !r.classList.contains('footable-row-detail') && r.children.length >= 3);
+}
+function cnoScLabel() {
+  const t = cnoScTable();
+  if (cnoScBusy) return `Sharp ${cnoScBusy.done}/${cnoScBusy.total}…`;
+  return t && t.querySelector('th.cno-sc-th') ? 'Refresh Sharp' : 'Add Sharp';
+}
+
+// Each pass: the button beside Update (desktop)
+function processSharpColumn() {
+  const on = cnoScApplies();
+  const upd = document.querySelector('input[type="submit"][id*="ButtonUpdate"]');
+  let btn = document.querySelector('.cno-sc-btn');
+  if (!on || !upd) { if (btn) btn.remove(); return; }
+  // CNO swaps Update for an "Updating…" copy (ButtonUpdate_Faux) while it loads: go after both,
+  // or the two buttons trade places during an update
+  const faux = document.getElementById(`${upd.id}_Faux`);
+  const anchor = faux && faux.parentNode === upd.parentNode && (upd.compareDocumentPosition(faux) & Node.DOCUMENT_POSITION_FOLLOWING) ? faux : upd;
+  if (!btn || btn.previousElementSibling !== anchor) {
+    if (btn) btn.remove();
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cno-sc-btn';
+    btn.title = `Your sharp books' ${cnoScFree() ? 'free bet conversion' : 'EV%'} for the top ${CNO_SC_ROWS} rows`;
+    btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); cnoScRun(); });
+    anchor.after(btn);
+  }
+  const label = cnoScLabel();
+  if (btn.textContent !== label) btn.textContent = label;
+}
+
+// Right after CNO's Update / Refresh: the button reads "Add Sharp" again at once
+try { document.addEventListener('lh-cno-end', () => { try { processSharpColumn(); } catch (e) { /* ignore */ } }); } catch (e) { /* ignore */ }
+// Update / Refresh started: the column's reads still waiting are for a table that's going away
+try { document.addEventListener('lh-cno-begin', () => { try { cnoGameCancel('sharpcol'); } catch (e) { /* ignore */ } }); } catch (e) { /* ignore */ }
+
+// Light gray when few of the set's books priced it, black when all did
+function cnoScColor(share) {
+  const s = Math.max(0, Math.min(1, share));
+  const a = [156, 163, 175], b = [17, 24, 39];
+  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * s)).join(',')})`;
+}
+
+// Background priority; a read up to 10 minutes old will do
+function cnoScTableFor(gameUrl) { return cnoFetchGameTable(gameUrl, { maxAge: CNO_SC_CACHE_MS, bg: true, group: 'sharpcol' }); }
+
+function cnoScSet(td, text, share, title) {
+  td.style.color = share === null ? '' : cnoScColor(share);
+  td.title = title || '';
+  td.textContent = text;
+}
+
+async function cnoScRun() {
+  if (cnoScBusy || !cnoScApplies()) return;
+  const table = cnoScTable();
+  const heads = Array.from(cnoHeadThs(table)).map(th => th.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+  let th = table.querySelector('th.cno-sc-th');
+  let pos;
+  if (th) pos = Array.from(th.parentElement.children).indexOf(th);
+  else {
+    // After CNO's leading % columns (its EV% / conversion)
+    pos = 1;
+    while (pos < heads.length && /%$/.test(heads[pos])) pos++;
+    th = document.createElement('th');
+    th.className = 'cno-sc-th';
+    th.title = 'Click: highest first. Again: back to the original order.';
+    th.addEventListener('click', () => cnoScSort(table, th));
+    const ref = cnoHeadThs(table)[pos];
+    if (ref) ref.before(th); else cnoHeadThs(table)[heads.length - 1].after(th);
+    th.appendChild(document.createTextNode(cnoScFree() ? 'Sharp Conv%' : 'Sharp EV%'));
+  }
+  // Back to CNO's order first (the top 25 are CNO's top 25)
+  if (table.cnoScOrig) cnoScSort(table, th);
+  const rows = cnoScRows(table);
+  rows.forEach(r => {
+    let td = r.querySelector('td.cno-sc-td');
+    if (!td) {
+      td = document.createElement('td');
+      td.className = 'cno-sc-td';
+      td.addEventListener('mouseenter', () => cnoScMiniShow(td));
+      td.addEventListener('mouseleave', cnoScMiniHide);
+      const ref = r.children[pos];
+      if (ref) ref.before(td); else r.appendChild(td);
+    }
+    delete td.dataset.v;
+    cnoScResults.delete(td);
+    cnoScSet(td, '', null);
+  });
+  const top = rows.filter(r => getComputedStyle(r).display !== 'none').slice(0, CNO_SC_ROWS);
+  cnoScBusy = { done: 0, total: top.length };
+  processSharpColumn();
+  const free = cnoScFree();
+  await Promise.all(top.map(async (row) => {
+    const td = row.querySelector('td.cno-sc-td');
+    try {
+      const calc = row.querySelector('input[type="button"][value^="Calc"]');
+      const info = calc ? cnoSharpRowInfo(calc) : null;
+      if (!info) { cnoScSet(td, '–', null, 'No sharp set for this market'); return; }
+      cnoScSet(td, '…', null);
+      const tbl = await cnoScTableFor(info.gameUrl);
+      const r = await cnoComputeSharp(Object.assign({}, info, { table: tbl, group: 'sharpcol' }));
+      if (!td.isConnected) return;
+      cnoScResults.set(td, r);
+      if (!r.usable) { cnoScSet(td, '–', null, 'None of your sharp books had a usable line'); return; }
+      await cnoSharpFinals(r, 0);
+      const v = free ? r.fb : r.ev;
+      if (!isFinite(v)) { cnoScSet(td, '–', null); return; }
+      td.dataset.v = String(v);
+      cnoScSet(td, cnoFmtPct(v), r.usable / Math.max(1, r.books.length));
+    } catch (e) {
+      if (td.isConnected) cnoScSet(td, '–', null, (e && e.message) || "Couldn't price this line");
+    } finally {
+      if (cnoScBusy) cnoScBusy.done++;
+      processSharpColumn();
+    }
+  }));
+  cnoScBusy = null;
+  processSharpColumn();
+}
+
+// Header click: highest first; again: CNO's order back
+function cnoScSort(table, th) {
+  const body = table.tBodies[0];
+  if (!body) return;
+  if (table.cnoScOrig) {
+    table.cnoScOrig.forEach(r => { if (r.parentNode === body) body.appendChild(r); });
+    table.cnoScOrig = null;
+    th.classList.remove('cno-sc-sorted');
+    return;
+  }
+  table.cnoScOrig = Array.from(body.rows);
+  const val = (r) => { const td = r.querySelector('td.cno-sc-td'); const v = td && parseFloat(td.dataset.v); return isFinite(v) ? v : -Infinity; };
+  cnoScRows(table).map((r, i) => ({ r, i, v: val(r) }))
+    .sort((a, b) => (b.v - a.v) || (a.i - b.i))
+    .forEach(x => {
+      body.appendChild(x.r);
+      // footable's opened detail row stays under its row
+      const d = table.cnoScOrig[table.cnoScOrig.indexOf(x.r) + 1];
+      if (d && d.classList.contains('footable-row-detail')) body.appendChild(d);
+    });
+  th.classList.add('cno-sc-sorted');
+}
+
+// Hover (desktop): each sharp book's odds and FV, and the ones that couldn't be used
+function cnoScMiniShow(td) {
+  cnoScMiniHide();
+  const r = cnoScResults.get(td);
+  if (!r || document.documentElement.classList.contains('lh-mobile')) return;
+  const el = cnoSharpEl('div', 'cno-sharp-popup cno-slip-mini');
+  el.id = 'cno-sc-mini';
+  const method = (typeof CNO_DEVIG_METHOD_NAMES !== 'undefined' && CNO_DEVIG_METHOD_NAMES[r.method]) || r.method;
+  el.appendChild(cnoSharpEl('div', 'cno-slip-mini-ttl', `${r.usable} of ${r.books.length} sharp books · ${r.mode === 'weighted' ? 'weighted' : 'average'}, ${String(method).toLowerCase()}`));
+  const tbl = cnoSharpEl('table', 'cno-sharp-books');
+  const hr = document.createElement('tr');
+  ['Book', 'Odds', 'FV'].forEach((h, i) => hr.appendChild(cnoSharpEl('th', i === 2 ? 'cno-r' : '', h)));
+  tbl.appendChild(hr);
+  r.books.forEach(b => {
+    const tr = document.createElement('tr');
+    if (!b.usable) tr.className = 'cno-sharp-unused';
+    tr.appendChild(cnoSharpEl('td', '', b.name));
+    const oddsTd = cnoSharpEl('td', '', b.cells.some(Boolean) ? b.cells.map(c => (c ? c.odds : '—')).join(' / ') : '—');
+    if (b.reason) oddsTd.appendChild(cnoSharpEl('div', 'cno-sharp-warn', `⚠ ${b.reason}`));
+    tr.appendChild(oddsTd);
+    tr.appendChild(cnoSharpEl('td', 'cno-r cno-sharp-fv', b.usable && isFinite(b.fair) ? (cnoProbabilityToAmerican(b.fair) || '—') : '—'));
+    tbl.appendChild(tr);
+  });
+  el.appendChild(tbl);
+  document.body.appendChild(el);
+  const ar = td.getBoundingClientRect();
+  let left = ar.right + 8;
+  if (left + el.offsetWidth > window.innerWidth - 8) left = Math.max(8, ar.left - el.offsetWidth - 8);
+  let topY = ar.top - 10;
+  if (topY + el.offsetHeight > window.innerHeight - 8) topY = Math.max(8, window.innerHeight - 8 - el.offsetHeight);
+  el.style.left = `${left + window.scrollX}px`;
+  el.style.top = `${topY + window.scrollY}px`;
+}
+function cnoScMiniHide() {
+  const m = document.getElementById('cno-sc-mini');
+  if (m) m.remove();
+}
+
+// Phone cards: "Sharp 3.9%" under CNO's number (nothing for rows that weren't checked)
+function cnoScCardLine(row) {
+  const td = row && row.querySelector('td.cno-sc-td');
+  if (!td || !td.textContent) return null;
+  const el = document.createElement('div');
+  el.className = 'lh-card-sharp';
+  el.textContent = `Sharp ${td.textContent}`;
+  if (td.style.color) el.style.color = td.style.color;
+  return el;
+}
 
 // Problem report: this file ran to the end
 try { if (typeof cnoDiag !== 'undefined') cnoDiag.files.push('filter-ui end'); } catch (e) { /* ignore */ }

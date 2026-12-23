@@ -1853,6 +1853,8 @@
       if (qget('Correlation_Bool') === '1') $('corrBox').value = qget('Correlation_Text').trim();
       else if (qget('cr')) $('corrBox').value = qget('cr').trim();
       setFromCno((qget('FinalOdds') || qget('bet')).trim(), qget('Boost_Bool') === '1' ? qget('Boost_Text') : (qget('bo') || qget('Boost')), qget('Boost_Type') || (qget('bf') === '1' ? '1' : ''));
+      // A free bet (the extension's links: CNO's Devigger format has no way to say it)
+      if (q2('promo', 'p').toLowerCase() === 'free') { $('promoSel').value = 'free'; $('promoBox').value = ''; promoUi(); }
     }
     // Voids, in either kind of link (the EV Bet Slip adds them to CNO's Devigger parameters)
     if (legsQ || lo) {

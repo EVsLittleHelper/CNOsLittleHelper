@@ -19,6 +19,7 @@ const CNO_RUN_STEPS = [
   () => processCalcDualQr(),
   () => processLowHoldShare(),
   () => processEvBetSlip(),
+  () => processSharpColumn(),
   () => processMobileEvCards(),
   () => processMobileHedgeCards(),
   () => processMobileGamesList(),
@@ -70,7 +71,20 @@ const CNO_RUN_STEPS = [
   () => processBoostAutoFocus(),
 ];
 const cnoRunErrors = new Map(); // step -> last message (logged once per new message)
+// The half-second loop runs the steps only when something changed: the page (CNO or the
+// extension), a click, typing, scrolling, a setting. Otherwise every 2.5 seconds as a backstop
+// (clocks, timers). The steps' own changes mark it once more; a pass that changes nothing ends it.
+let cnoDirty = true, cnoLastRun = 0;
+try {
+  new MutationObserver(() => { cnoDirty = true; }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+} catch (e) { /* no observer: the backstop still runs */ }
+['click', 'input', 'change', 'keyup', 'scroll', 'resize', 'touchend'].forEach(t => {
+  try { window.addEventListener(t, () => { cnoDirty = true; }, { capture: true, passive: true }); } catch (e) { /* ignore */ }
+});
+try { chrome.storage.onChanged.addListener(() => { cnoDirty = true; }); } catch (e) { /* ignore */ }
 function runAll() {
+  cnoDirty = false;
+  cnoLastRun = Date.now();
   if (typeof cnoDiag !== 'undefined') cnoDiag.runs = (cnoDiag.runs || 0) + 1;
   CNO_RUN_STEPS.forEach((step, i) => {
     try { step(); } catch (e) {
@@ -164,6 +178,8 @@ setInterval(() => {
 // tab draws no frames, so it still waits. One frame request at a time.
 let cnoFrameWait = false;
 setInterval(() => {
+  if (typeof cnoDiag !== 'undefined') cnoDiag.ticks = (cnoDiag.ticks || 0) + 1; // the watchdog's heartbeat
+  if (!cnoDirty && Date.now() - cnoLastRun < 2500) return; // nothing changed
   if (!document.hidden) { runAll(); return; }
   if (cnoFrameWait) return;
   cnoFrameWait = true;

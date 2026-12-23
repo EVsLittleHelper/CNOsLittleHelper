@@ -90,6 +90,7 @@ function cnoSlipLegFromRow(row) {
     betName: text('bet name'),
     odds,
     fair,
+    books: parseInt(text('books'), 10) || 0, // CNO's Books column: the "CNO (N)" tag
     prevOdds: '',
     fvUrl,
     minBooks: cnoPageMinBooks()
@@ -192,6 +193,7 @@ function cnoSlipRemove(lineId) {
 }
 
 function cnoSlipClear() {
+  try { cnoGameCancel('slip'); } catch (e) { /* ignore */ }
   cnoSlip.legs = [];
   cnoSlip.boost = ''; // back to Profit boost, 0%
   cnoSlip.promo = '';
@@ -214,6 +216,7 @@ async function cnoSlipToggle(leg) {
   if (cnoSlip.legs.length && cnoSlip.book !== leg.book) {
     const ok = await cnoSlipConfirmSwitch(leg.book);
     if (!ok) return;
+    try { cnoGameCancel('slip'); } catch (e) { /* ignore */ }
     cnoSlip.legs = [];
     cnoSlip.oddsEdit = null;
     cnoSlip.method = '';
@@ -406,6 +409,7 @@ function processEvSlipRows(table) {
   const nameIdx = heads.indexOf('bet name');
   const oddsIdx = heads.indexOf('odds');
   const fairIdx = heads.indexOf('fair odds');
+  const booksIdx = heads.indexOf('books');
   const selected = new Map(cnoSlip.legs.map(l => [l.lineId, l]));
   cnoSlipMarkSameGame(table, heads);
   let changed = false;
@@ -434,6 +438,10 @@ function processEvSlipRows(table) {
     }
 
     // A leg's row in the current results: keep its odds and fair odds up to date (quietly)
+    if (on && booksIdx >= 0) {
+      const nb = parseInt(cnoCellText(row.children[booksIdx]), 10) || 0;
+      if (nb && nb !== leg.books) { leg.books = nb; changed = true; }
+    }
     if (on && oddsIdx >= 0 && fairIdx >= 0) {
       const odds = extractAmericanOdds(cnoCellText(row.children[oddsIdx]));
       const fair = extractAmericanOdds(cnoCellText(row.children[fairIdx]));
@@ -715,6 +723,12 @@ function cnoSlipCalc() {
     loading: legs.some(x => (x.sharp && x.sharp.status === 'loading') || x.cnoLoading),
     sgp: cnoSlipIsSgp()
   };
+  // Sharps on: CNO's numbers for the same slip, shown small beside CNO | Sharps
+  if (out.sharpCount) {
+    const Pc = legs.reduce((t, x) => t * x.cnoP, 1);
+    const pc = isFinite(Pc) ? cnoPromoEv(Pc, bd, promo, conv) : null;
+    if (pc) out.cnoCmp = { ev: pc.ev, kellyFull: pc.kellyFull, fb: Pc * (bd - 1) };
+  }
   // With a promo on: the legs that can void (a tie, a push, a rainout, an injury) count (bet-slip-voids.js)
   try { if (typeof cnoSlipApplyVoids === 'function') cnoSlipApplyVoids(out); } catch (e) { console.warn("CNO's Little Helper: slip voids", e); }
   return out;
@@ -802,6 +816,7 @@ function cnoSlipLoadSharp(force) {
     if (cnoSlipSharp.has(leg.lineId)) return;
     const info = cnoSlipSharpInfo(leg);
     if (!info) { cnoSlipSharp.set(leg.lineId, { status: 'none' }); return; }
+    info.group = 'slip';
     const entry = { status: 'loading' };
     cnoSlipSharp.set(leg.lineId, entry);
     cnoComputeSharp(info)
@@ -826,7 +841,7 @@ function cnoSlipRefreshOdds() {
   cnoSlip.legs.forEach(leg => {
     if (!leg.gameUrl || cnoSlipOddsLoad.get(leg.lineId) === 'loading') return;
     cnoSlipOddsLoad.set(leg.lineId, 'loading');
-    checks.push(Promise.all([cnoFetchGameTable(leg.gameUrl), cnoBookCodeForName(leg.book).then(c => c || cnoBookCodeForName(cnoSlipBookDisplay(leg.book)))])
+    checks.push(Promise.all([cnoFetchGameTable(leg.gameUrl, { group: 'slip' }), cnoBookCodeForName(leg.book).then(c => c || cnoBookCodeForName(cnoSlipBookDisplay(leg.book)))])
       .then(([table, code]) => {
         const codes = Array.from((table.rows[0] || { cells: [] }).cells).map(c => c.textContent.replace(/\s+/g, '').toUpperCase());
         const sideId = new URL(leg.gameUrl, window.location.origin).searchParams.get('side_id');
@@ -988,6 +1003,9 @@ function cnoSlipDeviggerUrl(c) {
     if ((c.promo === 'risk' || c.promo === 'betget') && c.conv > 0) p.set('FinalOdds', `#=${list.replace(/\+/g, '')};${c.promo === 'risk' ? 'r' : 'n'}=${cnoPromoX(c.conv)}x`);
     else if (c.boostedAm && c.promo !== 'boost') p.set('FinalOdds', c.boostedAm.replace('+', ''));
     else p.set('FinalOdds', list);
+    // CNO's Devigger can't take Win & Get or a free bet: the NSL Devigger gets them
+    if (c.promo === 'winget' && c.val > 0) p.set('NslFinalOdds', `#=${list.replace(/\+/g, '')};w=${cnoPromoX(c.val / 100)}x`);
+    if (c.promo === 'free') p.set('NslPromo', 'free');
     if (c.boost > 0) { p.set('Boost_Bool', '1'); p.set('Boost_Text', String(c.boost)); p.set('Boost_Type', '0'); }
     // The devig method: CNO's Devigger ticks it (probit it skips: those fair odds are already worked
     // out); the NSL Devigger link carries it, probit included
@@ -1471,6 +1489,21 @@ function cnoSlipBuildPanel(panel, c) {
   // Profit boost, and CNO / Sharps
   const opts = cnoSlipEl('div', 'cno-slip-opts');
   const sw = cnoSlipEl('span', 'cno-slip-switch');
+  // At the left of this line: Sharps on, "CNO 23.3% / 1.22 QK"; with voids, "Something voids 4.2%"
+  // (both: joined by " | ")
+  const leftBits = [];
+  if (cnoSlipUi.sharp && c.cnoCmp && !c.sgp && isFinite(c.cnoCmp.ev)) {
+    const k = cnoSlipKelly || { mult: 0.25, bankroll: null };
+    const u = c.cnoCmp.kellyFull * k.mult;
+    leftBits.push(c.promo === 'free' ? `CNO ${(c.cnoCmp.ev * 100).toFixed(1)}% FBC`
+      : `CNO ${cnoFmtPct(c.cnoCmp.ev)} / ${u > 0 ? `${u.toFixed(u < 0.1 ? 3 : 2)} ${cnoKellyLabel(k.mult)}` : 'No bet'}`);
+  }
+  try { const vs = !c.sgp && typeof cnoSlipVoidSumText === 'function' ? cnoSlipVoidSumText(c) : ''; if (vs) leftBits.push(vs); } catch (e) { /* ignore */ }
+  if (leftBits.length) {
+    const cmp = cnoSlipEl('span', 'cno-slip-cnocmp', leftBits.join(' | '));
+    if (cnoSlipUi.sharp && c.cnoCmp) cmp.title = "CNO: the same slip priced with CNO's fair odds";
+    opts.appendChild(cmp);
+  }
   if (cnoSlipSharpAvailable()) {
     [['cno', 'CNO'], ['sharp', 'Sharps']].forEach(([key, label]) => {
       const b = cnoSlipEl('button', 'cno-slip-switch-btn' + ((key === 'sharp') === cnoSlipUi.sharp ? ' cno-on' : ''), label);
@@ -1551,8 +1584,8 @@ function cnoSlipBuildPanel(panel, c) {
     if (cnoSlipOddsLoad.has(l.lineId)) oddsLine.appendChild(cnoSlipEl('span', 'cno-slip-cno-badge', '…'));
     else if (cnoSlipUi.sharp && x.src !== 'sharp') {
       const st = x.sharp ? x.sharp.status : '';
-      const cb = cnoSlipEl('span', 'cno-slip-cno-badge', st === 'loading' ? '…' : 'CNO');
-      if (st !== 'loading') cnoSlipBadgeExplain(cb, 'Priced with CNO\'s fair odds: none of your sharp books had a usable line for this leg.');
+      const cb = cnoSlipEl('span', 'cno-slip-cno-badge', st === 'loading' ? '…' : (l.books > 0 ? `CNO (${l.books})` : 'CNO'));
+      if (st !== 'loading') cnoSlipBadgeExplain(cb, `Priced with CNO's fair odds${l.books > 0 ? ` (from ${l.books} books)` : ''}: none of your sharp books had a usable line for this leg.`);
       oddsLine.appendChild(cb);
     }
     else if (x.src === 'sharp' && x.sharp && x.sharp.r) {
@@ -1583,7 +1616,7 @@ function cnoSlipBuildPanel(panel, c) {
       oddsLine.addEventListener('mouseenter', () => cnoSlipMiniShow(oddsLine, x));
       oddsLine.addEventListener('mouseleave', cnoSlipMiniHide);
     } else if (l.gameUrl) {
-      // Priced with CNO's fair odds: the line's odds at every book
+      // Priced with CNO's fair odds: the line's odds by book
       oddsLine.classList.add('cno-slip-has-mini');
       const phone = () => typeof lhMobileOn === 'function' && lhMobileOn();
       let hoverTimer = null;
@@ -1842,28 +1875,22 @@ function processEvBetSlip() {
 }
 
 // ====================================================
-// A LINE'S ODDS AT EVERY BOOK (compact view)
+// A LINE'S ODDS BY BOOK (compact view)
 // From the bet's game page: one column per side (2-way or 3-way), rows Fair value, Best odds, then
 // each book, the bet's own book first. Best odds per side are highlighted. Used by the slip (legs
 // priced with CNO's fair odds) and the phone bet sheet. A game page read is kept for 30 seconds
 // so the views that need it at the same time share it.
 // ====================================================
 
-const cnoGameTableCache = new Map(); // url -> { at, promise }
-function cnoGameTableCached(gameUrl, maxAgeMs = 30000) {
-  const key = new URL(gameUrl, window.location.origin).href;
-  const hit = cnoGameTableCache.get(key);
-  if (hit && Date.now() - hit.at < maxAgeMs) return hit.promise;
-  const promise = cnoFetchGameTable(key);
-  cnoGameTableCache.set(key, { at: Date.now(), promise });
-  promise.catch(() => cnoGameTableCache.delete(key));
-  return promise;
+// (the shared store in filter-ui.js: cnoFetchGameTable)
+function cnoGameTableCached(gameUrl, maxAgeMs = 30000, bg, group) {
+  return cnoFetchGameTable(gameUrl, { maxAge: maxAgeMs, bg: !!bg, group });
 }
 
-// "Odds at every book" couldn't load: say so in plain words (the technical reason goes to the
+// "Odds by book" couldn't load: say so in plain words (the technical reason goes to the
 // console), with a Try again button
 function cnoMarketOddsError(err, retry) {
-  if (!(err && err.plain)) console.warn("CNO's Little Helper: odds at every book:", err);
+  if (!(err && err.plain)) console.warn("CNO's Little Helper: odds by book:", err);
   const box = cnoSlipEl('div', 'cno-mkt-error');
   box.appendChild(cnoSlipEl('div', 'cno-mkt-error-text', err && err.plain ? err.message : "Couldn't load the odds for this game."));
   if (retry) {
@@ -1875,9 +1902,9 @@ function cnoMarketOddsError(err, retry) {
   return box;
 }
 
-async function cnoMarketOdds(gameUrl, bookName, fresh) {
+async function cnoMarketOdds(gameUrl, bookName, fresh, readFor) {
   const [table, betCode] = await Promise.all([
-    fresh ? cnoFetchGameTable(gameUrl).then(t => { cnoGameTableCache.set(new URL(gameUrl, window.location.origin).href, { at: Date.now(), promise: Promise.resolve(t) }); return t; }) : cnoGameTableCached(gameUrl),
+    fresh ? cnoFetchGameTable(gameUrl, { group: readFor }) : cnoGameTableCached(gameUrl, 30000, false, readFor),
     cnoBookCodeForName(bookName).then(c => c || cnoBookCodeForName(cnoSlipBookDisplay(bookName)))
   ]);
   const codes = Array.from((table.rows[0] || { cells: [] }).cells).map(c => c.textContent.replace(/\s+/g, '').toUpperCase());
@@ -2017,7 +2044,7 @@ function cnoMarketOddsView(d, opts = {}) {
   return wrap;
 }
 
-// Slip legs priced with CNO's fair odds: the odds at every book (hover on desktop, tap on a phone)
+// Slip legs priced with CNO's fair odds: the odds by book (hover on desktop, tap on a phone)
 function cnoSlipOddsPopupShow(anchor, leg, fresh) {
   cnoSlipMiniHide();
   const el = cnoSlipEl('div', 'cno-sharp-popup cno-slip-mini cno-slip-mkt');
